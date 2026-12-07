@@ -114,3 +114,47 @@ func TestContextFromEnvVar(t *testing.T) {
 	tasks = unmarshalTaskArray(t, output)
 	assert.Equal(t, "two", tasks[0].Summary, "project:beta is on-disk context")
 }
+
+// Regression test for https://github.com/naggie/dstask/issues/241
+func TestSettingAntiProjectContext(t *testing.T) {
+	repo, cleanup := makeDstaskRepo(t)
+	defer cleanup()
+
+	program := testCmd(repo)
+
+	output, exiterr, success := program("add", "project:home", "home")
+	assertProgramResult(t, output, exiterr, success)
+
+	output, exiterr, success = program("add", "project:work", "work")
+	assertProgramResult(t, output, exiterr, success)
+
+	output, exiterr, success = program("add", "noproject")
+	assertProgramResult(t, output, exiterr, success)
+
+	output, exiterr, success = program("context", "-project:home")
+	assertProgramResult(t, output, exiterr, success)
+
+	summaries := func(tasks []dstask.Task) []string {
+		var s []string
+		for _, task := range tasks {
+			s = append(s, task.Summary)
+		}
+
+		return s
+	}
+
+	for _, cmd := range []string{"next", "show-open"} {
+		output, exiterr, success = program(cmd)
+		assertProgramResult(t, output, exiterr, success)
+
+		assert.ElementsMatch(t, []string{"work", "noproject"}, summaries(unmarshalTaskArray(t, output)),
+			"%s with context -project:home", cmd)
+	}
+
+	// an explicit filter is merged with the anti-project context
+	output, exiterr, success = program("next", "-project:work")
+	assertProgramResult(t, output, exiterr, success)
+
+	assert.ElementsMatch(t, []string{"noproject"}, summaries(unmarshalTaskArray(t, output)),
+		"-project:work filter with context -project:home")
+}
