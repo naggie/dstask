@@ -277,12 +277,9 @@ func (t *Task) Modify(query Query) {
 		}
 	}
 
-	for i, tag := range t.Tags {
-		if StrSliceContains(query.AntiTags, tag) {
-			// delete item
-			t.Tags = slices.Delete(t.Tags, i, i+1)
-		}
-	}
+	t.Tags = slices.DeleteFunc(t.Tags, func(tag string) bool {
+		return StrSliceContains(query.AntiTags, tag)
+	})
 
 	if query.Project != "" {
 		t.Project = query.Project

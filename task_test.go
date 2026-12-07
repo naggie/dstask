@@ -64,6 +64,28 @@ func TestModifyChangesProperties(t *testing.T) {
 			},
 			Task{},
 		},
+		{ // Removing adjacent tags
+			Task{
+				Tags: []string{"a", "b", "c"},
+			},
+			Query{
+				AntiTags: []string{"a", "b"},
+			},
+			Task{
+				Tags: []string{"c"},
+			},
+		},
+		{ // Removing every tag
+			Task{
+				Tags: []string{"a", "b"},
+			},
+			Query{
+				AntiTags: []string{"a", "b"},
+			},
+			Task{
+				Tags: []string{},
+			},
+		},
 	}
 
 	for _, tc := range testCases {
