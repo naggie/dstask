@@ -297,6 +297,10 @@ func (t *Task) Modify(query Query) {
 		t.Due = query.Due
 	}
 
+	if query.Note == "" {
+		return
+	}
+
 	if t.Notes != "" {
 		t.Notes += "\n"
 	}

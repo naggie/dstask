@@ -35,6 +35,19 @@ func TestModifyChangesProperties(t *testing.T) {
 				Notes: "Start Note\nQuery Note",
 			},
 		},
+		{ // No note leaves existing notes untouched
+			Task{
+				Notes:    "Start Note",
+				Priority: "P2",
+			},
+			Query{
+				Priority: "P3",
+			},
+			Task{
+				Notes:    "Start Note",
+				Priority: "P3",
+			},
+		},
 		{ // Priority when not set
 			Task{},
 			Query{
