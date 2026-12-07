@@ -11,7 +11,7 @@ func Help(cmd string) {
 	showKey := false
 
 	switch cmd {
-	case CMD_NEXT:
+	case CMD_NEXT, CMD_SHOW_NEXT:
 		helpStr = `Usage: dstask next [filter] [--]
 Usage: dstask [filter] [--]
 Example: dstask +work +bug --
@@ -210,6 +210,44 @@ this command.
 		helpStr = `Usage: dstask show-projects
 
 Show a breakdown of projects with progress information
+`
+	case CMD_SHOW_TAGS:
+		helpStr = `Usage: dstask show-tags [filter] [--]
+
+List tags in use by non-resolved tasks, with an optional filter.
+
+Bypass the current context with --.
+`
+	case CMD_SHOW_ACTIVE:
+		helpStr = `Usage: dstask show-active [filter] [--]
+
+Show tasks that have been started, with an optional filter.
+
+Bypass the current context with --.
+`
+	case CMD_SHOW_PAUSED:
+		helpStr = `Usage: dstask show-paused [filter] [--]
+
+Show tasks that have been started then stopped, with an optional filter.
+
+Bypass the current context with --.
+`
+	case CMD_SHOW_OPEN:
+		helpStr = `Usage: dstask show-open [filter] [--]
+
+Show all non-resolved tasks without truncation, with an optional filter.
+
+Bypass the current context with --.
+`
+	case CMD_SHOW_UNORGANISED:
+		helpStr = `Usage: dstask show-unorganised
+
+Show tasks with no tags and no project. Ignores the current context.
+`
+	case CMD_VERSION:
+		helpStr = `Usage: dstask version
+
+Show dstask version information.
 `
 
 	case CMD_PRINT_BASH_COMPLETION,
