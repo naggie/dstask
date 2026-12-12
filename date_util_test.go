@@ -60,3 +60,32 @@ func TestParseDuePeriod(t *testing.T) {
 		assert.False(t, ok, dueStr)
 	}
 }
+
+func TestParseStrToDateWeekdaySelector(t *testing.T) {
+	tests := []struct {
+		dateStr string
+		weekday time.Weekday
+		valid   bool
+	}{
+		{"monday", time.Monday, true},
+		{"fri", time.Friday, true},
+		{"this-friday", time.Friday, true},
+		{"this-fri", time.Friday, true},
+		{"next-tuesday", time.Tuesday, true},
+		{"Next-Monday", time.Monday, true},
+		{"last-friday", 0, false},
+		{"last-monday", 0, false},
+		{"nxt-monday", 0, false},
+		{"foo-wed", 0, false},
+	}
+
+	for _, tc := range tests {
+		due, err := ParseStrToDate(tc.dateStr)
+		if !tc.valid {
+			assert.Error(t, err, tc.dateStr)
+			continue
+		}
+		assert.NoError(t, err, tc.dateStr)
+		assert.Equal(t, tc.weekday, due.Weekday(), tc.dateStr)
+	}
+}
