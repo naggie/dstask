@@ -96,6 +96,10 @@ func ParseStrToDate(dateStr string) (time.Time, error) {
 	if len(parts) == 2 {
 		selector, rest := parts[0], parts[1]
 		if wdTime := weekDayStrToTime(rest, selector); !wdTime.IsZero() {
+			if selector != "this" && selector != "next" {
+				return time.Time{}, errors.New("invalid due date format: " + dateStr + "\n" +
+					"Use this-" + rest + " or next-" + rest)
+			}
 			return wdTime, nil
 		}
 	}
