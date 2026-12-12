@@ -170,8 +170,7 @@ nix profile install github:naggie/dstask
 Dev shell (Go + golangci-lint):
 
 ```sh
-nix develop        # with flakes
-nix-shell          # legacy, uses flake-compat shim
+nix develop
 ```
 
 There are also unofficial packages for:
