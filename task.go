@@ -343,16 +343,19 @@ func (t *Task) Modify(query Query) {
 	t.Notes += query.Note
 }
 
-func (t *Task) SaveToDisk(repoPath string) {
+func (t *Task) SaveToDisk(repoPath string) error {
 	// save should be idempotent
 	t.WritePending = false
 
-	filepath := MustGetRepoPath(repoPath, t.Status, t.UUID+".yml")
+	filepath, err := GetRepoPath(repoPath, t.Status, t.UUID+".yml")
+	if err != nil {
+		return err
+	}
 
 	if t.Deleted {
 		// Task is marked deleted. Delete from its current status directory.
 		if err := os.Remove(filepath); err != nil {
-			ExitFail("Could not remove task %s: %v", filepath, err)
+			return fmt.Errorf("could not remove task %s: %w", filepath, err)
 		}
 	} else {
 		// Task is not deleted, and will be written to disk to a directory
@@ -364,13 +367,12 @@ func (t *Task) SaveToDisk(repoPath string) {
 
 		d, err := yaml.Marshal(&taskCp)
 		if err != nil {
-			// TODO present error to user, specific error message is important
-			ExitFail("Failed to marshal task %s", t)
+			return fmt.Errorf("failed to marshal task %s: %w", t, err)
 		}
 
 		err = os.WriteFile(filepath, d, 0o600)
 		if err != nil {
-			ExitFail("Failed to write task %s", t)
+			return fmt.Errorf("failed to write task %s: %w", t, err)
 		}
 	}
 
@@ -380,15 +382,20 @@ func (t *Task) SaveToDisk(repoPath string) {
 			continue
 		}
 
-		filepath := MustGetRepoPath(repoPath, st, t.UUID+".yml")
+		filepath, err := GetRepoPath(repoPath, st, t.UUID+".yml")
+		if err != nil {
+			return err
+		}
 
 		if _, err := os.Stat(filepath); !os.IsNotExist(err) {
 			err := os.Remove(filepath)
 			if err != nil {
-				ExitFail("Could not remove task %s: %v", filepath, err)
+				return fmt.Errorf("could not remove task %s: %w", filepath, err)
 			}
 		}
 	}
+
+	return nil
 }
 
 func (t *Task) ParseDueDateToStr() string {

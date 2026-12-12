@@ -7,7 +7,28 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+// parseQuery is a test helper wrapping ParseQuery; it fails the test on error.
+func parseQuery(t *testing.T, args ...string) Query {
+	t.Helper()
+
+	query, err := ParseQuery(args...)
+	require.NoError(t, err)
+
+	return query
+}
+
+// mergeQuery is a test helper wrapping Query.Merge; it fails the test on error.
+func mergeQuery(t *testing.T, query, ctx Query) Query {
+	t.Helper()
+
+	merged, err := query.Merge(ctx)
+	require.NoError(t, err)
+
+	return merged
+}
 
 func TestParseQuery(t *testing.T) {
 	type testCase struct {
@@ -209,7 +230,7 @@ func TestParseQuery(t *testing.T) {
 		t.Run(fmt.Sprintf("test %v: %s", i, description), func(t *testing.T) {
 			t.Parallel()
 
-			actual := ParseQuery(tc.input...)
+			actual := parseQuery(t, tc.input...)
 			assert.Equal(t, tc.expected, actual)
 		})
 	}
@@ -227,8 +248,8 @@ func TestQueryStringRoundtrip(t *testing.T) {
 	}
 
 	for _, args := range tests {
-		query := ParseQuery(args...)
-		assert.Equal(t, query, ParseQuery(strings.Fields(query.String())...), args)
+		query := parseQuery(t, args...)
+		assert.Equal(t, query, parseQuery(t, strings.Fields(query.String())...), args)
 	}
 }
 
@@ -257,33 +278,35 @@ func TestMergeDue(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		query := ParseQuery(tc.query...)
-		assert.Equal(t, ParseQuery(tc.expected...), query.Merge(ParseQuery(tc.ctx...)), tc)
+		query := parseQuery(t, tc.query...)
+		assert.Equal(
+			t, parseQuery(t, tc.expected...), mergeQuery(t, query, parseQuery(t, tc.ctx...)), tc,
+		)
 	}
 }
 
 func TestWithoutDueFilter(t *testing.T) {
-	ctx := ParseQuery("+work", "due.after:2025-07-01", "due.before:2025-07-31")
-	assert.Equal(t, ParseQuery("+work"), withoutDueFilter(ctx))
+	ctx := parseQuery(t, "+work", "due.after:2025-07-01", "due.before:2025-07-31")
+	assert.Equal(t, parseQuery(t, "+work"), withoutDueFilter(ctx))
 
-	assert.Equal(t, ParseQuery("+work"), withoutDueFilter(ParseQuery("+work", "due:none")))
-	assert.Equal(t, ParseQuery("+work"), withoutDueFilter(ParseQuery("+work", "due:any")))
+	assert.Equal(t, parseQuery(t, "+work"), withoutDueFilter(parseQuery(t, "+work", "due:none")))
+	assert.Equal(t, parseQuery(t, "+work"), withoutDueFilter(parseQuery(t, "+work", "due:any")))
 
-	ctx = ParseQuery("+work", "due.after:2025-07-01")
+	ctx = parseQuery(t, "+work", "due.after:2025-07-01")
 	assert.Equal(t, ctx, withoutDueFilter(ctx))
 }
 
 func TestParseQueryPriorities(t *testing.T) {
-	query := ParseQuery("next", "P1", "foo", "P0")
+	query := parseQuery(t, "next", "P1", "foo", "P0")
 	assert.Equal(t, "P1", query.Priority)
 	assert.Equal(t, []string{"P1", "P0"}, query.Priorities)
 	assert.Equal(t, "foo", query.Text)
 
 	// a repeated priority is the same as a single one
-	assert.Equal(t, ParseQuery("P1"), ParseQuery("P1", "P1"))
-	assert.Nil(t, ParseQuery("P1", "P1").Priorities)
+	assert.Equal(t, parseQuery(t, "P1"), parseQuery(t, "P1", "P1"))
+	assert.Nil(t, parseQuery(t, "P1", "P1").Priorities)
 
-	assert.Equal(t, ParseQuery("P1", "P0", "P1"), ParseQuery("P1", "P0"))
+	assert.Equal(t, parseQuery(t, "P1", "P0", "P1"), parseQuery(t, "P1", "P0"))
 }
 
 func TestMergePriority(t *testing.T) {
@@ -302,18 +325,20 @@ func TestMergePriority(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		query := ParseQuery(tc.query...)
-		assert.Equal(t, ParseQuery(tc.expected...), query.Merge(ParseQuery(tc.ctx...)), tc)
+		query := parseQuery(t, tc.query...)
+		assert.Equal(
+			t, parseQuery(t, tc.expected...), mergeQuery(t, query, parseQuery(t, tc.ctx...)), tc,
+		)
 	}
 
 	// a context stored by an older version has no Priorities
-	query := ParseQuery()
-	assert.Equal(t, ParseQuery("P2"), query.Merge(Query{Priority: "P2"}))
+	query := parseQuery(t)
+	assert.Equal(t, parseQuery(t, "P2"), mergeQuery(t, query, Query{Priority: "P2"}))
 }
 
 func TestWithoutPriorityFilter(t *testing.T) {
-	assert.Equal(t, ParseQuery("+work"), withoutPriorityFilter(ParseQuery("+work", "P0", "P1")))
+	assert.Equal(t, parseQuery(t, "+work"), withoutPriorityFilter(parseQuery(t, "+work", "P0", "P1")))
 
-	ctx := ParseQuery("+work", "P1")
+	ctx := parseQuery(t, "+work", "P1")
 	assert.Equal(t, ctx, withoutPriorityFilter(ctx))
 }

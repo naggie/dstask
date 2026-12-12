@@ -1,6 +1,7 @@
 package dstask
 
 import (
+	"errors"
 	"strings"
 	"time"
 )
@@ -77,17 +78,17 @@ func weekDayStrToTime(dateStr string, selector string) (due time.Time) {
 	return startOfDay(time.Now().AddDate(0, 0, daysDifference))
 }
 
-func ParseStrToDate(dateStr string) (due time.Time) {
+func ParseStrToDate(dateStr string) (time.Time, error) {
 	now := time.Now()
 	lower := strings.ToLower(strings.TrimSpace(dateStr))
 
 	switch lower {
 	case "today":
-		return startOfDay(now)
+		return startOfDay(now), nil
 	case "tomorrow":
-		return startOfDay(now.AddDate(0, 0, 1))
+		return startOfDay(now.AddDate(0, 0, 1)), nil
 	case "yesterday":
-		return startOfDay(now.AddDate(0, 0, -1))
+		return startOfDay(now.AddDate(0, 0, -1)), nil
 	}
 
 	// Check for next-[weekday], this-[weekday]
@@ -95,30 +96,29 @@ func ParseStrToDate(dateStr string) (due time.Time) {
 	if len(parts) == 2 {
 		selector, rest := parts[0], parts[1]
 		if wdTime := weekDayStrToTime(rest, selector); !wdTime.IsZero() {
-			return wdTime
+			return wdTime, nil
 		}
 	}
 
 	// Check for [weekday]
 	if wdTime := weekDayStrToTime(lower, ""); !wdTime.IsZero() {
-		return wdTime
+		return wdTime, nil
 	}
 
 	// Try YYYY-MM-DD, MM-DD, or DD
 	if t, err := time.ParseInLocation("2006-01-02", dateStr, time.Local); err == nil {
-		return t
+		return t, nil
 	}
 	if t, err := time.ParseInLocation("01-02", dateStr, time.Local); err == nil {
 		t = t.AddDate(time.Now().Year(), 0, 0)
-		return t
+		return t, nil
 	}
 	if t, err := time.ParseInLocation("2", dateStr, time.Local); err == nil {
 		year, month, _ := time.Now().Date()
 		t = t.AddDate(year, int(month)-1, 0)
-		return t
+		return t, nil
 	}
 
-	ExitFail("Invalid due date format: " + dateStr + "\n" +
+	return time.Time{}, errors.New("invalid due date format: " + dateStr + "\n" +
 		"Expected format: YYYY-MM-DD, MM-DD or DD, relative date like 'next-monday', 'today', etc.")
-	return time.Time{}
 }

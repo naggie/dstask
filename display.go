@@ -3,6 +3,7 @@ package dstask
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -77,10 +78,12 @@ func (ts *TaskSet) renderTable(truncate bool) error {
 	if ts.NumTotal() == 0 {
 		fmt.Println("No tasks found. Run `dstask help` for instructions.")
 	} else if len(tasks) == 0 {
-		ExitFail("No matching tasks in given context or filter.")
+		return errors.New("no matching tasks in given context or filter")
 	} else if len(tasks) == 1 {
 		task := tasks[0]
-		task.Display()
+		if err := task.Display(); err != nil {
+			return err
+		}
 
 		if task.Notes != "" {
 			fmt.Printf("\nNotes on task %d:\n\033[38;5;245m%s\033[0m\n\n", task.ID, task.Notes)
@@ -88,7 +91,10 @@ func (ts *TaskSet) renderTable(truncate bool) error {
 
 		return nil
 	} else {
-		w, h := MustGetTermSize()
+		w, h, err := GetTermSize()
+		if err != nil {
+			return err
+		}
 
 		maxTasks := max(h-TERMINAL_HEIGHT_MARGIN, MIN_TASKS_SHOWN)
 
@@ -136,8 +142,11 @@ func (ts *TaskSet) renderTable(truncate bool) error {
 	return nil
 }
 
-func (task *Task) Display() {
-	w, _ := MustGetTermSize()
+func (task *Task) Display() error {
+	w, _, err := GetTermSize()
+	if err != nil {
+		return err
+	}
 
 	table := NewTable(
 		w,
@@ -163,6 +172,8 @@ func (task *Task) Display() {
 	}
 
 	table.Render()
+
+	return nil
 }
 
 func (t *Task) Style() RowStyle {
@@ -218,11 +229,14 @@ func (p *Project) Style() RowStyle {
 	return style
 }
 
-func (ts TaskSet) DisplayByWeek() {
+func (ts TaskSet) DisplayByWeek() error {
 	ts.SortByResolved(Ascending)
 
 	if isatty.IsTerminal(os.Stdout.Fd()) || isatty.IsCygwinTerminal(os.Stdout.Fd()) {
-		w, _ := MustGetTermSize()
+		w, _, err := GetTermSize()
+		if err != nil {
+			return err
+		}
 
 		var table *Table
 
@@ -276,19 +290,17 @@ func (ts TaskSet) DisplayByWeek() {
 		}
 
 		fmt.Printf("%v tasks.\n", len(tasks))
-	} else {
-		// print json
-		if err := ts.renderJSON(); err != nil {
-			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-		}
+
+		return nil
 	}
+
+	// print json
+	return ts.renderJSON()
 }
 
 func (ts TaskSet) DisplayProjects() error {
 	if StdoutIsTTY() {
-		ts.renderProjectsTable()
-
-		return nil
+		return ts.renderProjectsTable()
 	}
 
 	return ts.renderProjectsJSON()
@@ -305,9 +317,12 @@ func (ts TaskSet) renderProjectsJSON() error {
 	return err
 }
 
-func (ts TaskSet) renderProjectsTable() {
+func (ts TaskSet) renderProjectsTable() error {
 	projects := ts.GetProjects()
-	w, _ := MustGetTermSize()
+	w, _, err := GetTermSize()
+	if err != nil {
+		return err
+	}
 	table := NewTable(
 		w,
 		"Name",
@@ -329,4 +344,6 @@ func (ts TaskSet) renderProjectsTable() {
 	}
 
 	table.Render()
+
+	return nil
 }
