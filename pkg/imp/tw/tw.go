@@ -147,9 +147,13 @@ func (t *TwTask) ConvertStatus() string {
 	}
 }
 
-// resolved time is not tracked. Give best guess.
+// GetResolvedTime returns the completion time, falling back to the last modification.
 func (t *TwTask) GetResolvedTime() time.Time {
 	if t.Status == "completed" {
+		if !t.End.IsZero() {
+			return t.End.Time
+		}
+
 		return t.Modified.Time
 	}
 
