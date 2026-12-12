@@ -5,6 +5,8 @@ import (
 	"os"
 )
 
+// Help prints help text to stderr. It does not exit the process;
+// callers (the CLI main) decide when to terminate.
 func Help(cmd string) {
 	var helpStr string
 
@@ -346,8 +348,6 @@ Colour Key:
 		colourPrintln(0, FG_ACTIVE, BG_ACTIVE, "Active")
 		colourPrintln(0, FG_DEFAULT, BG_PAUSED, "Paused")
 	}
-
-	os.Exit(0)
 }
 
 func colourPrintln(mode, fg, bg int, line string) {

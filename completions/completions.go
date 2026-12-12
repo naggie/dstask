@@ -30,7 +30,12 @@ func Completions(conf dstask.Config, args []string, ctx dstask.Query) {
 
 	// args are dstask _completions <user command line>
 	// parse command line as normal to set rules
-	query := dstask.ParseQuery(originalArgs...)
+	query, err := dstask.ParseQuery(originalArgs...)
+	if err != nil {
+		log.Printf("completions error: %v\n", err)
+
+		return
+	}
 
 	// No command and OK to specify command (to run or help)
 	// Note that techically we should only specify commands as available

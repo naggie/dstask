@@ -45,9 +45,7 @@ func Do(dstaskRepo string, cfg config.Config) error {
 		}
 	}
 
-	dstask.MustGitCommit(dstaskRepo, "GitHub import")
-
-	return nil
+	return dstask.GitCommit(dstaskRepo, "GitHub import")
 }
 
 // Github is a client to process multiple repos with a given template.
@@ -65,10 +63,15 @@ func NewClient(cfg config.Github) (*Github, error) {
 		&oauth2.Token{AccessToken: cfg.Token},
 	))
 
+	templates, err := ParseTemplates(cfg.TemplateTask)
+	if err != nil {
+		return nil, err
+	}
+
 	g := Github{
 		client:    githubv4.NewClient(httpClient),
 		cfg:       cfg,
-		templates: ParseTemplates(cfg.TemplateTask),
+		templates: templates,
 	}
 
 	return &g, nil
@@ -114,19 +117,41 @@ type Templates struct {
 	Tags     []*template.Template
 }
 
-func ParseTemplates(task dstask.Task) Templates {
-	t := Templates{
-		Summary:  template.Must(template.New("summary").Parse(task.Summary)),
-		Project:  template.Must(template.New("project").Parse(task.Project)),
-		Priority: template.Must(template.New("priority").Parse(task.Priority)),
-		Notes:    template.Must(template.New("notes").Parse(task.Notes)),
+func ParseTemplates(task dstask.Task) (Templates, error) {
+	parse := func(name, text string) (*template.Template, error) {
+		tpl, err := template.New(name).Parse(text)
+		if err != nil {
+			return nil, fmt.Errorf("failed to parse %s template: %w", name, err)
+		}
+
+		return tpl, nil
+	}
+
+	var t Templates
+	var err error
+
+	if t.Summary, err = parse("summary", task.Summary); err != nil {
+		return Templates{}, err
+	}
+	if t.Project, err = parse("project", task.Project); err != nil {
+		return Templates{}, err
+	}
+	if t.Priority, err = parse("priority", task.Priority); err != nil {
+		return Templates{}, err
+	}
+	if t.Notes, err = parse("notes", task.Notes); err != nil {
+		return Templates{}, err
 	}
 
 	for i, tag := range task.Tags {
-		t.Tags = append(t.Tags, template.Must(template.New("tag"+strconv.Itoa(i)).Parse(tag)))
+		tpl, err := parse("tag"+strconv.Itoa(i), tag)
+		if err != nil {
+			return Templates{}, err
+		}
+		t.Tags = append(t.Tags, tpl)
 	}
 
-	return t
+	return t, nil
 }
 
 // RepoIter iterates all the desired issues from a given repo.

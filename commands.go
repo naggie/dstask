@@ -34,8 +34,15 @@ func CommandAdd(conf Config, ctx, query Query) error {
 	if query.Template > 0 {
 		var taskSummary string
 
-		tt := ts.MustGetByID(query.Template)
-		query = withoutPriorityFilter(query.Merge(withoutDueFilter(ctx)))
+		tt, err := ts.GetByID(query.Template)
+		if err != nil {
+			return err
+		}
+		query, err = query.Merge(withoutDueFilter(ctx))
+		if err != nil {
+			return err
+		}
+		query = withoutPriorityFilter(query)
 
 		if query.Text != "" {
 			taskSummary = query.Text
@@ -58,9 +65,16 @@ func CommandAdd(conf Config, ctx, query Query) error {
 		// Modify the task with any tags/projects/antiProjects/priorities/dueDates in query
 		task.Modify(query)
 
-		task = ts.MustLoadTask(task)
-		ts.SavePendingChanges()
-		MustGitCommit(conf.Repo, "Added %s", task)
+		task, err = ts.LoadTask(task)
+		if err != nil {
+			return err
+		}
+		if err := ts.SavePendingChanges(); err != nil {
+			return err
+		}
+		if err := GitCommit(conf.Repo, "Added %s", task); err != nil {
+			return err
+		}
 
 		if tt.Status != STATUS_TEMPLATE {
 			// Insert Text Statement to inform user of real Templates
@@ -70,7 +84,11 @@ func CommandAdd(conf Config, ctx, query Query) error {
 		}
 	} else if query.Text != "" {
 		ctx.PrintContextDescription()
-		query = withoutPriorityFilter(query.Merge(withoutDueFilter(ctx)))
+		query, err = query.Merge(withoutDueFilter(ctx))
+		if err != nil {
+			return err
+		}
+		query = withoutPriorityFilter(query)
 		task := Task{
 			WritePending: true,
 			Status:       STATUS_PENDING,
@@ -81,9 +99,16 @@ func CommandAdd(conf Config, ctx, query Query) error {
 			Due:          query.Due,
 			Notes:        query.Note,
 		}
-		task = ts.MustLoadTask(task)
-		ts.SavePendingChanges()
-		MustGitCommit(conf.Repo, "Added %s", task)
+		task, err = ts.LoadTask(task)
+		if err != nil {
+			return err
+		}
+		if err := ts.SavePendingChanges(); err != nil {
+			return err
+		}
+		if err := GitCommit(conf.Repo, "Added %s", task); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -103,7 +128,9 @@ func CommandContext(conf Config, state State, ctx, query Query) error {
 		}
 	}
 
-	state.Save(conf.StateFile)
+	if err := state.Save(conf.StateFile); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -126,7 +153,10 @@ func CommandDone(conf Config, ctx, query Query) error {
 	// iterate over IDs instead of filtering; it's clearer and enables us to
 	// test each ID exists, and ignore context/operators
 	for _, id := range query.IDs {
-		task := ts.MustGetByID(id)
+		task, err := ts.GetByID(id)
+		if err != nil {
+			return err
+		}
 		task.Status = STATUS_RESOLVED
 		task.Resolved = time.Now()
 
@@ -134,9 +164,15 @@ func CommandDone(conf Config, ctx, query Query) error {
 			task.Notes += "\n" + query.Text
 		}
 
-		ts.MustUpdateTask(task)
-		ts.SavePendingChanges()
-		MustGitCommit(conf.Repo, "Resolved %s", task)
+		if err := ts.UpdateTask(task); err != nil {
+			return err
+		}
+		if err := ts.SavePendingChanges(); err != nil {
+			return err
+		}
+		if err := GitCommit(conf.Repo, "Resolved %s", task); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -158,7 +194,10 @@ func CommandEdit(conf Config, ctx, query Query) error {
 	}
 
 	for _, id := range query.IDs {
-		task := ts.MustGetByID(id)
+		task, err := ts.GetByID(id)
+		if err != nil {
+			return err
+		}
 		data, err := yaml.Marshal(&task)
 		if err != nil {
 			// TODO present error to user, specific error message is important
@@ -166,21 +205,32 @@ func CommandEdit(conf Config, ctx, query Query) error {
 		}
 
 		for {
-			edited := MustEditBytes(data, MakeTempFilename(task.ID, task.Summary, "yml"))
+			edited, err := EditBytes(data, MakeTempFilename(task.ID, task.Summary, "yml"))
+			if err != nil {
+				return err
+			}
 
 			err = yaml.Unmarshal(edited, &task)
 			if err == nil {
 				break
 			} else {
-				// edit is a special case that won't be used as part of an API,
-				// so it's OK to exit
-				ConfirmOrAbort("Failed to unmarshal %s\nTry again?", err)
+				// edit is a special case that won't be used as part of an API;
+				// declining to retry aborts the command with ErrAborted.
+				if confirmErr := Confirm("Failed to unmarshal %s\nTry again?", err); confirmErr != nil {
+					return confirmErr
+				}
 			}
 		}
 
-		ts.MustUpdateTask(task)
-		ts.SavePendingChanges()
-		MustGitCommit(conf.Repo, "Edited %s", task)
+		if err := ts.UpdateTask(task); err != nil {
+			return err
+		}
+		if err := ts.SavePendingChanges(); err != nil {
+			return err
+		}
+		if err := GitCommit(conf.Repo, "Edited %s", task); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -188,8 +238,8 @@ func CommandEdit(conf Config, ctx, query Query) error {
 
 // CommandHelp prints for a specific command or all commands.
 func CommandHelp(args []string) {
-	if len(os.Args) > 2 {
-		Help(os.Args[2])
+	if len(args) > 2 {
+		Help(args[2])
 	} else {
 		Help("")
 	}
@@ -218,7 +268,11 @@ func CommandLog(conf Config, ctx, query Query) error {
 	}
 
 	ctx.PrintContextDescription()
-	query = withoutPriorityFilter(query.Merge(withoutDueFilter(ctx)))
+	query, err = query.Merge(withoutDueFilter(ctx))
+	if err != nil {
+		return err
+	}
+	query = withoutPriorityFilter(query)
 	task := Task{
 		WritePending: true,
 		Status:       STATUS_RESOLVED,
@@ -229,9 +283,16 @@ func CommandLog(conf Config, ctx, query Query) error {
 		Due:          query.Due,
 		Resolved:     time.Now(),
 	}
-	task = ts.MustLoadTask(task)
-	ts.SavePendingChanges()
-	MustGitCommit(conf.Repo, "Logged %s", task)
+	task, err = ts.LoadTask(task)
+	if err != nil {
+		return err
+	}
+	if err := ts.SavePendingChanges(); err != nil {
+		return err
+	}
+	if err := GitCommit(conf.Repo, "Logged %s", task); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -263,25 +324,42 @@ func CommandModify(conf Config, ctx, query Query) error {
 		ts.Filter(ctx)
 
 		if StdoutIsTTY() {
-			ConfirmOrAbort(
+			if err := Confirm(
 				"no IDs specified. Apply to all %d tasks in current ctx?",
 				len(ts.Tasks()),
-			)
+			); err != nil {
+				return err
+			}
 		}
 
 		for _, task := range ts.Tasks() {
 			task.Modify(query)
-			ts.MustUpdateTask(task)
-			ts.SavePendingChanges()
-			MustGitCommit(conf.Repo, "Modified %s", task)
+			if err := ts.UpdateTask(task); err != nil {
+				return err
+			}
+			if err := ts.SavePendingChanges(); err != nil {
+				return err
+			}
+			if err := GitCommit(conf.Repo, "Modified %s", task); err != nil {
+				return err
+			}
 		}
 	} else {
 		for _, id := range query.IDs {
-			task := ts.MustGetByID(id)
+			task, err := ts.GetByID(id)
+			if err != nil {
+				return err
+			}
 			task.Modify(query)
-			ts.MustUpdateTask(task)
-			ts.SavePendingChanges()
-			MustGitCommit(conf.Repo, "Modified %s", task)
+			if err := ts.UpdateTask(task); err != nil {
+				return err
+			}
+			if err := ts.SavePendingChanges(); err != nil {
+				return err
+			}
+			if err := GitCommit(conf.Repo, "Modified %s", task); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -303,7 +381,10 @@ func CommandNext(conf Config, ctx, query Query) error {
 		}
 	} else {
 		// apply context
-		query = query.Merge(ctx)
+		query, err = query.Merge(ctx)
+		if err != nil {
+			return err
+		}
 	}
 
 	ts.Filter(query)
@@ -330,29 +411,46 @@ func CommandNote(conf Config, ctx, query Query) error {
 	}
 
 	for _, id := range query.IDs {
-		task := ts.MustGetByID(id)
+		task, err := ts.GetByID(id)
+		if err != nil {
+			return err
+		}
 		if query.Text != "" {
 			if task.Notes == "" {
 				task.Notes = query.Text
 			} else {
 				task.Notes += "\n" + query.Text
 			}
-			ts.MustUpdateTask(task)
-			ts.SavePendingChanges()
-			MustGitCommit(conf.Repo, "Edit note %s", task)
+			if err := ts.UpdateTask(task); err != nil {
+				return err
+			}
+			if err := ts.SavePendingChanges(); err != nil {
+				return err
+			}
+			if err := GitCommit(conf.Repo, "Edit note %s", task); err != nil {
+				return err
+			}
 		} else if StdoutIsTTY() {
-			task.Notes = string(
-				MustEditBytes(
-					[]byte(task.Notes),
-					MakeTempFilename(task.ID, task.Summary, "md"),
-				),
+			edited, err := EditBytes(
+				[]byte(task.Notes),
+				MakeTempFilename(task.ID, task.Summary, "md"),
 			)
-			ts.MustUpdateTask(task)
-			ts.SavePendingChanges()
-			MustGitCommit(conf.Repo, "Edit note %s", task)
+			if err != nil {
+				return err
+			}
+			task.Notes = string(edited)
+			if err := ts.UpdateTask(task); err != nil {
+				return err
+			}
+			if err := ts.SavePendingChanges(); err != nil {
+				return err
+			}
+			if err := GitCommit(conf.Repo, "Edit note %s", task); err != nil {
+				return err
+			}
 		} else {
 			if err := WriteStdout([]byte(task.Notes)); err != nil {
-				ExitFail("Could not write to stdout: %v", err)
+				return fmt.Errorf("could not write to stdout: %w", err)
 			}
 		}
 	}
@@ -376,7 +474,10 @@ func CommandOpen(conf Config, ctx, query Query) error {
 	}
 
 	for _, id := range query.IDs {
-		task := ts.MustGetByID(id)
+		task, err := ts.GetByID(id)
+		if err != nil {
+			return err
+		}
 		urls := xurls.Relaxed().FindAllString(task.Summary+" "+task.Notes, -1)
 
 		if len(urls) == 0 {
@@ -384,7 +485,9 @@ func CommandOpen(conf Config, ctx, query Query) error {
 		}
 
 		for _, url := range urls {
-			MustOpenBrowser(url)
+			if err := OpenBrowser(url); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -407,31 +510,47 @@ func CommandRemove(conf Config, ctx, query Query) error {
 	}
 
 	for _, id := range query.IDs {
-		task := ts.MustGetByID(id)
+		task, err := ts.GetByID(id)
+		if err != nil {
+			return err
+		}
 		fmt.Println(task)
 	}
 
 	if StdoutIsTTY() {
-		ConfirmOrAbort(
+		if err := Confirm(
 			"\nThe above %d task(s) will be deleted without checking subtasks. Continue?",
 			len(query.IDs),
-		)
+		); err != nil {
+			return err
+		}
 	}
 
 	for _, id := range query.IDs {
-		task := ts.MustGetByID(id)
+		task, err := ts.GetByID(id)
+		if err != nil {
+			return err
+		}
 		// Mark our task for deletion
 		task.Deleted = true
 
-		// MustUpdateTask validates and normalises our task object
-		ts.MustUpdateTask(task)
-		ts.SavePendingChanges()
+		// UpdateTask validates and normalises our task object
+		if err := ts.UpdateTask(task); err != nil {
+			return err
+		}
+		if err := ts.SavePendingChanges(); err != nil {
+			return err
+		}
 
 		if query.Text != "" {
 			// commit comment, put in body
-			MustGitCommit(conf.Repo, "Removed: %s\n\n%s", task, query.Text)
+			if err := GitCommit(conf.Repo, "Removed: %s\n\n%s", task, query.Text); err != nil {
+				return err
+			}
 		} else {
-			MustGitCommit(conf.Repo, "Removed: %s", task)
+			if err := GitCommit(conf.Repo, "Removed: %s", task); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -445,7 +564,10 @@ func CommandShowActive(conf Config, ctx, query Query) error {
 		return err
 	}
 
-	query = query.Merge(ctx)
+	query, err = query.Merge(ctx)
+	if err != nil {
+		return err
+	}
 	ts.Filter(query)
 	ts.FilterByStatus(STATUS_ACTIVE)
 	if err := ts.DisplayByNext(ctx, true); err != nil {
@@ -481,7 +603,10 @@ func CommandShowOpen(conf Config, ctx, query Query) error {
 		return err
 	}
 
-	query = query.Merge(ctx)
+	query, err = query.Merge(ctx)
+	if err != nil {
+		return err
+	}
 	ts.Filter(query)
 	if err := ts.DisplayByNext(ctx, false); err != nil {
 		return err
@@ -497,7 +622,10 @@ func CommandShowPaused(conf Config, ctx, query Query) error {
 		return err
 	}
 
-	query = query.Merge(ctx)
+	query, err = query.Merge(ctx)
+	if err != nil {
+		return err
+	}
 	ts.Filter(query)
 	ts.FilterByStatus(STATUS_PAUSED)
 	if err := ts.DisplayByNext(ctx, true); err != nil {
@@ -514,12 +642,17 @@ func CommandShowResolved(conf Config, ctx, query Query) error {
 		return err
 	}
 
-	query = query.Merge(ctx)
+	query, err = query.Merge(ctx)
+	if err != nil {
+		return err
+	}
 
 	ts.UnHide()
 	ts.Filter(query)
 	ts.FilterByStatus(STATUS_RESOLVED)
-	ts.DisplayByWeek()
+	if err := ts.DisplayByWeek(); err != nil {
+		return err
+	}
 
 	return nil
 }
@@ -531,7 +664,10 @@ func CommandShowTags(conf Config, ctx, query Query) error {
 		return err
 	}
 
-	query = query.Merge(ctx)
+	query, err = query.Merge(ctx)
+	if err != nil {
+		return err
+	}
 	ts.Filter(query)
 
 	for tag := range ts.GetTags() {
@@ -551,7 +687,10 @@ func CommandShowTemplates(conf Config, ctx, query Query) error {
 	ts.UnHide()
 	ts.FilterByStatus(STATUS_TEMPLATE)
 
-	query = query.Merge(ctx)
+	query, err = query.Merge(ctx)
+	if err != nil {
+		return err
+	}
 	ts.Filter(query)
 	if err := ts.DisplayByNext(ctx, true); err != nil {
 		return err
@@ -601,17 +740,26 @@ func CommandStart(conf Config, ctx, query Query) error {
 	if len(query.IDs) > 0 {
 		// start given tasks by IDs
 		for _, id := range query.IDs {
-			task := ts.MustGetByID(id)
+			task, err := ts.GetByID(id)
+			if err != nil {
+				return err
+			}
 			task.Status = STATUS_ACTIVE
 
 			if query.Text != "" {
 				task.Notes += "\n" + query.Text
 			}
 
-			ts.MustUpdateTask(task)
+			if err := ts.UpdateTask(task); err != nil {
+				return err
+			}
 
-			ts.SavePendingChanges()
-			MustGitCommit(conf.Repo, "Started %s", task)
+			if err := ts.SavePendingChanges(); err != nil {
+				return err
+			}
+			if err := GitCommit(conf.Repo, "Started %s", task); err != nil {
+				return err
+			}
 
 			if task.Notes != "" {
 				fmt.Printf("\nNotes on task %d:\n\033[38;5;245m%s\033[0m\n\n", task.ID, task.Notes)
@@ -619,7 +767,11 @@ func CommandStart(conf Config, ctx, query Query) error {
 		}
 	} else if query.Text != "" {
 		// create a new task that is already active (started)
-		query = withoutPriorityFilter(query.Merge(withoutDueFilter(ctx)))
+		query, err = query.Merge(withoutDueFilter(ctx))
+		if err != nil {
+			return err
+		}
+		query = withoutPriorityFilter(query)
 		task := Task{
 			WritePending: true,
 			Status:       STATUS_ACTIVE,
@@ -629,9 +781,16 @@ func CommandStart(conf Config, ctx, query Query) error {
 			Priority:     query.Priority,
 			Notes:        query.Note,
 		}
-		task = ts.MustLoadTask(task)
-		ts.SavePendingChanges()
-		MustGitCommit(conf.Repo, "Added and started %s", task)
+		task, err = ts.LoadTask(task)
+		if err != nil {
+			return err
+		}
+		if err := ts.SavePendingChanges(); err != nil {
+			return err
+		}
+		if err := GitCommit(conf.Repo, "Added and started %s", task); err != nil {
+			return err
+		}
 	} else {
 		return errors.New("nothing to do -- specify an ID or describe a task")
 	}
@@ -655,16 +814,25 @@ func CommandStop(conf Config, ctx, query Query) error {
 	}
 
 	for _, id := range query.IDs {
-		task := ts.MustGetByID(id)
+		task, err := ts.GetByID(id)
+		if err != nil {
+			return err
+		}
 		task.Status = STATUS_PAUSED
 
 		if query.Text != "" {
 			task.Notes += "\n" + query.Text
 		}
 
-		ts.MustUpdateTask(task)
-		ts.SavePendingChanges()
-		MustGitCommit(conf.Repo, "Stopped %s", task)
+		if err := ts.UpdateTask(task); err != nil {
+			return err
+		}
+		if err := ts.SavePendingChanges(); err != nil {
+			return err
+		}
+		if err := GitCommit(conf.Repo, "Stopped %s", task); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -672,10 +840,7 @@ func CommandStop(conf Config, ctx, query Query) error {
 
 // CommandSync pushes and pulls task database changes from the remote repository.
 func CommandSync(repoPath string) error {
-	// TODO(dontlaugh) return error
-	Sync(repoPath)
-
-	return nil
+	return Sync(repoPath)
 }
 
 // CommandTemplate creates a new task template.
@@ -697,15 +862,28 @@ func CommandTemplate(conf Config, ctx, query Query) error {
 
 	if len(query.IDs) > 0 {
 		for _, id := range query.IDs {
-			task := ts.MustGetByID(id)
+			task, err := ts.GetByID(id)
+			if err != nil {
+				return err
+			}
 			task.Status = STATUS_TEMPLATE
 
-			ts.MustUpdateTask(task)
-			ts.SavePendingChanges()
-			MustGitCommit(conf.Repo, "Changed %s to Template", task)
+			if err := ts.UpdateTask(task); err != nil {
+				return err
+			}
+			if err := ts.SavePendingChanges(); err != nil {
+				return err
+			}
+			if err := GitCommit(conf.Repo, "Changed %s to Template", task); err != nil {
+				return err
+			}
 		}
 	} else if query.Text != "" {
-		query = withoutPriorityFilter(query.Merge(withoutDueFilter(ctx)))
+		query, err = query.Merge(withoutDueFilter(ctx))
+		if err != nil {
+			return err
+		}
+		query = withoutPriorityFilter(query)
 		task := Task{
 			WritePending: true,
 			Status:       STATUS_TEMPLATE,
@@ -716,9 +894,16 @@ func CommandTemplate(conf Config, ctx, query Query) error {
 			Notes:        query.Note,
 			Due:          query.Due,
 		}
-		task = ts.MustLoadTask(task)
-		ts.SavePendingChanges()
-		MustGitCommit(conf.Repo, "Created Template %s", task)
+		task, err = ts.LoadTask(task)
+		if err != nil {
+			return err
+		}
+		if err := ts.SavePendingChanges(); err != nil {
+			return err
+		}
+		if err := GitCommit(conf.Repo, "Created Template %s", task); err != nil {
+			return err
+		}
 	}
 
 	return nil
@@ -738,9 +923,9 @@ func CommandUndo(conf Config, args []string, ctx, query Query) error {
 		}
 	}
 
-	MustRunGitCmd(conf.Repo, "revert", "--no-gpg-sign", "--no-edit", "HEAD~"+strconv.Itoa(n)+"..")
-
-	return nil
+	return RunGitCmd(
+		conf.Repo, "revert", "--no-gpg-sign", "--no-edit", "HEAD~"+strconv.Itoa(n)+"..",
+	)
 }
 
 // CommandVersion prints version information for the dstask binary.
