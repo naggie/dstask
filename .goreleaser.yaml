@@ -1,64 +1,63 @@
-# This is an example .goreleaser.yml file with some sensible defaults.
-# Make sure to check the documentation at https://goreleaser.com
-
-# The lines below are called `modelines`. See `:help modeline`
-# Feel free to remove those if you don't want/need to use them.
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# vim: set ts=2 sw=2 tw=0 fo=cnqoj
-
+# Run by .github/workflows/release.yml on a pushed vX.Y.Z tag.
+#
+# To release:
+#   1. Set version in flake.nix and commit
+#   2. git tag vX.Y.Z && git push origin vX.Y.Z
+#   3. Wait for the release workflow to upload a draft release
+#   4. gh release edit vX.Y.Z --notes-file RELEASE.md --draft=false
+#
+# Test locally with: goreleaser release --snapshot --clean
 version: 2
-
-before:
-  hooks:
-    # You may remove this if you don't use go modules.
-    - go mod tidy
-    # you may remove this if you don't need go generate
-    - go generate ./...
-    # you may remove this if you don't need go generate
-    - go mod vendor
 
 builds:
   - id: dstask
     binary: dstask
-    main: cmd/dstask/main.go
+    main: ./cmd/dstask
     env:
       - CGO_ENABLED=0
     ldflags:
-      - s -w
-      - X \"github.com/naggie/dstask.GIT_COMMIT={{.Commit}}\"
-      - X \"github.com/naggie/dstask.VERSION={{.Version}}\"
-      - X \"github.com/naggie/dstask.BUILD_DATE={{.Date}}\"
+      - -s -w
+      - -X github.com/naggie/dstask.GIT_COMMIT={{.Commit}}
+      - -X github.com/naggie/dstask.VERSION={{.Tag}}
+      - -X github.com/naggie/dstask.BUILD_DATE={{.Date}}
     targets:
-      - linux_arm_v5
+      - linux_arm_5
       - linux_amd64
-      - darwin_arm64
       - darwin_amd64
+      - darwin_arm64
+      - windows_amd64
 
   - id: dstask-import
     binary: dstask-import
-    main: cmd/dstask-import/main.go
+    main: ./cmd/dstask-import
     env:
       - CGO_ENABLED=0
     ldflags:
-      - s -w
-      - X \"github.com/naggie/dstask.GIT_COMMIT={{.Commit}}\"
-      - X \"github.com/naggie/dstask.VERSION={{.Version}}\"
-      - X \"github.com/naggie/dstask.BUILD_DATE={{.Date}}\"
+      - -s -w
+      - -X github.com/naggie/dstask.GIT_COMMIT={{.Commit}}
+      - -X github.com/naggie/dstask.VERSION={{.Tag}}
+      - -X github.com/naggie/dstask.BUILD_DATE={{.Date}}
     targets:
-      - linux_arm_v5
+      - linux_arm_5
       - linux_amd64
-      - darwin_arm64
       - darwin_amd64
+      - darwin_arm64
+      - windows_amd64
 
 archives:
   - formats: [binary]
+    # Same asset names as releases made by the old do-release.sh,
+    # e.g. dstask-linux-arm5, dstask-windows-amd64.exe
+    name_template: >-
+      {{ .Binary }}-{{ .Os }}-{{ .Arch }}{{ with .Arm }}{{ . }}{{ end }}
 
 checksum:
   name_template: checksums.sha256
 
+# Release notes come from RELEASE.md, added by hand before publishing the draft
 changelog:
-  sort: asc
-  filters:
-    exclude:
-      - "^docs:"
-      - "^test:"
+  disable: true
+
+release:
+  draft: true

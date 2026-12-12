@@ -1,10 +1,7 @@
-.PHONY: release clean install
+.PHONY: clean install
 dist/dstask: clean
 	go build -o dist/dstask cmd/dstask/main.go
 	go build -o dist/dstask-import cmd/dstask-import/main.go
-
-release:
-	./do-release.sh
 
 clean:
 	rm -rf dist

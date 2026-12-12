@@ -13,5 +13,3 @@ vendor
 
 # Nix build output
 result
-# Added by goreleaser init:
-dist/

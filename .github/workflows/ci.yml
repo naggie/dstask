@@ -59,6 +59,12 @@ jobs:
       - name: Build
         run: nix build
 
+      # cache.nixos.org can hold a go-modules output under an old vendorHash
+      # (nixpkgs packages dstask), so nix build alone may not catch a stale
+      # hash. --rebuild fetches the modules again and checks the hash.
+      - name: Check vendorHash
+        run: nix build .#default.goModules --rebuild
+
       - name: Flake check
         run: nix flake check
 

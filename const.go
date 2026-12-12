@@ -11,7 +11,7 @@ func init() {
 var (
 	// for CI testing.
 	FAKE_PTY = false
-	// populated by linker flags, see do-release.sh.
+	// populated by linker flags, see .goreleaser.yaml.
 	GIT_COMMIT = "Unknown"
 	VERSION    = "Unknown"
 	BUILD_DATE = "Unknown"

@@ -5,7 +5,7 @@
 
   outputs = { self, nixpkgs }:
     let
-      version = "1.0.1";
+      version = "1.2.0";
       forAllSystems = nixpkgs.lib.genAttrs [
         "x86_64-linux"
         "aarch64-linux"
@@ -28,7 +28,7 @@
             #   1. Set vendorHash = pkgs.lib.fakeHash;
             #   2. Run `nix build` and let it fail
             #   3. Copy the "got" hash from the error into vendorHash
-            vendorHash = "sha256-HSqAbxkkjuMulFymeqApWr/JZ+a7OUTu5EYLGPL/j2U=";
+            vendorHash = "sha256-bGqnBBOpBl3JOMzV1zh+wpqNStFP4q+dvMdfmUFi99s=";
 
             subPackages = [ "cmd/dstask" "cmd/dstask-import" ];
 
