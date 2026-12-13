@@ -14,7 +14,8 @@ func TestEveryCommandHasHelp(t *testing.T) {
 		t.Helper()
 
 		// help is written to stderr and needs no repository
-		output, err := exec.Command(binaryPath(), append([]string{"help"}, args...)...).CombinedOutput()
+		output, err := exec.Command(binaryPath(), append([]string{"help"}, args...)...).
+			CombinedOutput()
 		assert.NilError(t, err)
 
 		return string(output)

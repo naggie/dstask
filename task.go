@@ -28,7 +28,7 @@ type Task struct {
 	UUID   string `json:"uuid"   yaml:"-"` // TODO: use actual uuid.UUID type here
 	Status string `json:"status" yaml:",omitempty"`
 	// is new or has changed. Need to write to disk.
-	WritePending bool `json:"-"      yaml:"-"`
+	WritePending bool `json:"-" yaml:"-"`
 
 	// ephemeral, used to address tasks quickly. Non-resolved only. Populated
 	// from IDCache or on-the-fly.
@@ -400,10 +400,12 @@ func (t *Task) ParseDueDateToStr() string {
 	if due.YearDay() == now.YearDay() && t.Due.Year() == now.Year() {
 		return "today"
 	}
-	if due.YearDay() == now.AddDate(0, 0, 1).YearDay() && t.Due.Year() == now.AddDate(0, 0, 1).Year() {
+	if due.YearDay() == now.AddDate(0, 0, 1).YearDay() &&
+		t.Due.Year() == now.AddDate(0, 0, 1).Year() {
 		return "tomorrow"
 	}
-	if due.YearDay() == now.AddDate(0, 0, -1).YearDay() && t.Due.Year() == now.AddDate(0, 0, -1).Year() {
+	if due.YearDay() == now.AddDate(0, 0, -1).YearDay() &&
+		t.Due.Year() == now.AddDate(0, 0, -1).Year() {
 		return "yesterday"
 	}
 	return formatDueDate(due)

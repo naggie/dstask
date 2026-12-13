@@ -147,8 +147,13 @@ func TestSettingAntiProjectContext(t *testing.T) {
 		output, exiterr, success = program(cmd)
 		assertProgramResult(t, output, exiterr, success)
 
-		assert.ElementsMatch(t, []string{"work", "noproject"}, summaries(unmarshalTaskArray(t, output)),
-			"%s with context -project:home", cmd)
+		assert.ElementsMatch(
+			t,
+			[]string{"work", "noproject"},
+			summaries(unmarshalTaskArray(t, output)),
+			"%s with context -project:home",
+			cmd,
+		)
 	}
 
 	// an explicit filter is merged with the anti-project context

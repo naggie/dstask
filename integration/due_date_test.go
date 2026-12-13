@@ -37,13 +37,13 @@ func getNextWeekday(weekday time.Weekday) time.Time {
 }
 
 func normalizeToLocal(t time.Time) time.Time {
-    return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
 }
 
 func assertDateEqual(t *testing.T, expected, actual time.Time) {
-    expectedLocal := normalizeToLocal(expected)
-    actualLocal := normalizeToLocal(actual)
-    assert.Equal(t, expectedLocal, actualLocal)
+	expectedLocal := normalizeToLocal(expected)
+	actualLocal := normalizeToLocal(actual)
+	assert.Equal(t, expectedLocal, actualLocal)
 }
 
 func TestAddTaskWithFullDate(t *testing.T) {
@@ -157,8 +157,24 @@ func TestAddTaskWithWeekdays(t *testing.T) {
 
 	program := testCmd(repo)
 
-	weekdays := []string{"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
-	weekdayTimes := []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
+	weekdays := []string{
+		"monday",
+		"tuesday",
+		"wednesday",
+		"thursday",
+		"friday",
+		"saturday",
+		"sunday",
+	}
+	weekdayTimes := []time.Weekday{
+		time.Monday,
+		time.Tuesday,
+		time.Wednesday,
+		time.Thursday,
+		time.Friday,
+		time.Saturday,
+		time.Sunday,
+	}
 
 	for i, weekday := range weekdays {
 		output, exiterr, success := program("add", "Task due "+weekday, "due:"+weekday)
