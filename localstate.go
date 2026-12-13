@@ -7,6 +7,7 @@ package dstask
 import (
 	"encoding/gob"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 )
@@ -27,24 +28,28 @@ type State struct {
 type IdsMap map[string]int
 
 // Save serialises State to disk as gob binary data.
-func (state State) Save(stateFilePath string) {
+func (state State) Save(stateFilePath string) error {
 	if err := os.MkdirAll(filepath.Dir(stateFilePath), os.ModePerm); err != nil {
-		ExitFail("Failed to create directories for %s: %s", stateFilePath, err)
+		return fmt.Errorf("failed to create directories for %s: %w", stateFilePath, err)
 	}
 
-	mustWriteGob(stateFilePath, &state)
+	return writeGob(stateFilePath, &state)
 }
 
 // LoadState reads the state file, if it exists. Otherwise a default State is returned.
-func LoadState(stateFilePath string) State {
+func LoadState(stateFilePath string) (State, error) {
 	if _, err := os.Stat(stateFilePath); os.IsNotExist(err) {
-		return State{}
+		return State{}, nil
+	} else if err != nil {
+		return State{}, err
 	}
 
 	state := State{}
-	mustReadGob(stateFilePath, &state)
+	if err := readGob(stateFilePath, &state); err != nil {
+		return State{}, err
+	}
 
-	return state
+	return state, nil
 }
 
 // SetContext sets a context on State, with some validation.
@@ -62,15 +67,15 @@ func (state *State) SetContext(context Query) error {
 	return nil
 }
 
-func mustWriteGob(filePath string, object any) {
+func writeGob(filePath string, object any) error {
 	file, err := os.Create(filePath)
 	if err != nil {
-		ExitFail("Failed to open %s for writing: ", filePath)
+		return fmt.Errorf("failed to open %s for writing: %w", filePath, err)
 	}
 
 	defer func() {
 		if err := file.Close(); err != nil {
-			ExitFail("Failed to close file: %v", err)
+			fmt.Fprintf(os.Stderr, "Failed to close file: %v\n", err)
 		}
 	}()
 
@@ -78,19 +83,21 @@ func mustWriteGob(filePath string, object any) {
 
 	err = encoder.Encode(object)
 	if err != nil {
-		ExitFail("Failed to encode state gob: %s, %s", filePath, err)
+		return fmt.Errorf("failed to encode state gob: %s, %w", filePath, err)
 	}
+
+	return nil
 }
 
-func mustReadGob(filePath string, object any) {
+func readGob(filePath string, object any) error {
 	file, err := os.Open(filePath)
 	if err != nil {
-		ExitFail("Failed to open %s for reading: ", filePath)
+		return fmt.Errorf("failed to open %s for reading: %w", filePath, err)
 	}
 
 	defer func() {
 		if err := file.Close(); err != nil {
-			ExitFail("Failed to close file: %v", err)
+			fmt.Fprintf(os.Stderr, "Failed to close file: %v\n", err)
 		}
 	}()
 
@@ -98,25 +105,31 @@ func mustReadGob(filePath string, object any) {
 
 	err = decoder.Decode(object)
 	if err != nil {
-		ExitFail("Failed to parse state gob: %s, %s", filePath, err)
+		return fmt.Errorf("failed to parse state gob: %s, %w", filePath, err)
 	}
+
+	return nil
 }
 
-func (ids *IdsMap) Save(idsFilePath string) {
+func (ids *IdsMap) Save(idsFilePath string) error {
 	if err := os.MkdirAll(filepath.Dir(idsFilePath), os.ModePerm); err != nil {
-		ExitFail("Failed to create directories for %s: %s", idsFilePath, err)
+		return fmt.Errorf("failed to create directories for %s: %w", idsFilePath, err)
 	}
 
-	mustWriteGob(idsFilePath, &ids)
+	return writeGob(idsFilePath, &ids)
 }
 
-func LoadIds(idsFilePath string) IdsMap {
+func LoadIds(idsFilePath string) (IdsMap, error) {
 	if _, err := os.Stat(idsFilePath); os.IsNotExist(err) {
-		return make(IdsMap)
+		return make(IdsMap), nil
+	} else if err != nil {
+		return nil, err
 	}
 
 	ids := make(IdsMap, 1000)
-	mustReadGob(idsFilePath, &ids)
+	if err := readGob(idsFilePath, &ids); err != nil {
+		return nil, err
+	}
 
-	return ids
+	return ids, nil
 }

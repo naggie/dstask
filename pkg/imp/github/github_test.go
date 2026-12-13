@@ -103,7 +103,10 @@ func TestToTask(t *testing.T) {
 
 		issueData.Init(c.owner, c.repo, c.issue)
 
-		templates := ParseTemplates(tplTask)
+		templates, err := ParseTemplates(tplTask)
+		if err != nil {
+			t.Fatalf("Failed to parse templates: %s", err.Error())
+		}
 
 		task, _ := issueData.ToTask(templates)
 		if !task.Equals(c.expTask) {

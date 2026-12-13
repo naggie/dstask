@@ -1,6 +1,7 @@
 package dstask
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,32 +15,13 @@ func RunGitCmd(repoPath string, args ...string) error {
 	return RunCmd("git", args...)
 }
 
-// MustRunGitCmd delegates to RunGitCmd and exits the program on any error.
-func MustRunGitCmd(repoPath string, args ...string) {
-	err := RunGitCmd(repoPath, args...)
-	if err != nil {
-		ExitFail("Failed to run git cmd.")
-	}
-}
-
-// MustGitCommit is like GitCommit, except if any error is
-// encountered, the program exits.
-func MustGitCommit(repoPath, format string, a ...any) {
+// GitCommit stages changes in the dstask repository and commits them.
+func GitCommit(repoPath, format string, a ...any) error {
 	msg := fmt.Sprintf(format, a...)
 
 	fmt.Printf("\n%s\n", msg)
 	fmt.Printf("\033[38;5;245m")
-
-	if err := GitCommit(repoPath, format, a...); err != nil {
-		ExitFail("error: %s", err)
-	}
-
-	fmt.Printf("\033[0m")
-}
-
-// GitCommit stages changes in the dstask repository and commits them.
-func GitCommit(repoPath, format string, a ...any) error {
-	msg := fmt.Sprintf(format, a...)
+	defer fmt.Printf("\033[0m")
 
 	// needed before add cmd, see diff-index command
 	bins, err := os.ReadDir(path.Join(repoPath, ".git/objects"))
@@ -72,48 +54,60 @@ func GitCommit(repoPath, format string, a ...any) error {
 	return nil
 }
 
-// MustGetRepoPath returns the full path to a file within the dstask git repo.
+// GetRepoPath returns the full path to a file within the dstask git repo.
 // Pass file as an empty string to return the git repo directory itself.
-func MustGetRepoPath(repoPath, directory, file string) string {
+func GetRepoPath(repoPath, directory, file string) (string, error) {
 	dir := path.Join(repoPath, directory)
 
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		err = os.Mkdir(dir, 0o700)
 		if err != nil {
-			ExitFail("Failed to create directory in git repository")
+			return "", fmt.Errorf("failed to create directory in git repository: %w", err)
 		}
+	} else if err != nil {
+		return "", err
 	}
 
-	return path.Join(dir, file)
+	return path.Join(dir, file), nil
 }
 
-// EnsureRepoExists checks for the existence of a dstask repository, or exits the program.
-func EnsureRepoExists(repoPath string) {
+// EnsureRepoExists checks for the existence of a dstask repository,
+// creating and initialising it if necessary.
+func EnsureRepoExists(repoPath string) error {
 	_, err := exec.LookPath("git")
 	if err != nil {
-		ExitFail("git required, please install")
+		return errors.New("git required, please install")
 	}
 
 	gitDotGitLocation := path.Join(repoPath, ".git")
 	if _, err := os.Stat(gitDotGitLocation); os.IsNotExist(err) {
 		if StdoutIsTTY() {
-			ConfirmOrAbort("Could not find dstask repository at %s -- create?", repoPath)
+			if err := Confirm("Could not find dstask repository at %s -- create?", repoPath); err != nil {
+				return err
+			}
 		}
 
 		err = os.Mkdir(repoPath, 0o700)
 		if err != nil {
-			ExitFail("Failed to create directory in git repository")
+			return fmt.Errorf("failed to create directory in git repository: %w", err)
 		}
 
-		MustRunGitCmd(repoPath, "init")
+		if err := RunGitCmd(repoPath, "init"); err != nil {
+			return fmt.Errorf("failed to run git cmd: %w", err)
+		}
 		fmt.Println("\nAdd a remote repository with:\n\n\tdstask git remote add origin <repo>")
 		fmt.Println() // must be a separate call else compiler complains of redundant \n
 	}
+
+	return nil
 }
 
 // Sync performs a git pull, and then a git push. If any conflicts are encountered,
 // the user will need to resolve them.
-func Sync(repoPath string) {
-	MustRunGitCmd(repoPath, "pull", "--ff", "--no-rebase", "--no-edit", "--commit")
-	MustRunGitCmd(repoPath, "push")
+func Sync(repoPath string) error {
+	if err := RunGitCmd(repoPath, "pull", "--ff", "--no-rebase", "--no-edit", "--commit"); err != nil {
+		return err
+	}
+
+	return RunGitCmd(repoPath, "push")
 }

@@ -48,10 +48,11 @@ func Do(conf dstask.Config) error {
 		}
 	}
 
-	ts.SavePendingChanges()
-	dstask.MustGitCommit(conf.Repo, "Import from taskwarrior")
+	if err := ts.SavePendingChanges(); err != nil {
+		return err
+	}
 
-	return nil
+	return dstask.GitCommit(conf.Repo, "Import from taskwarrior")
 }
 
 type TwTime struct {

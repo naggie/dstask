@@ -31,6 +31,8 @@ https://github.com/user-attachments/assets/589d06fd-7486-46e4-b838-ce85af12f0fc
 
 [Video courtesy of xGoivo -- thanks!](https://www.reddit.com/r/taskwarrior/comments/1o7itzg/what_do_you_guys_think_about_this_taskwarrior/)
 
+A short, reproducible [asciinema](https://asciinema.org/) recording of the core workflow (add, filter by context, note, start, stop, done, and the resulting git history) is committed at [etc/demo.cast](etc/demo.cast). Play it with `asciinema play etc/demo.cast`, or regenerate it from the scripted demo in [etc/demo.sh](etc/demo.sh) with `make demo`.
+
 
 
 

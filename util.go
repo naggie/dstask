@@ -2,6 +2,7 @@ package dstask
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,38 +17,38 @@ import (
 	"github.com/mattn/go-isatty"
 )
 
-func ExitFail(format string, a ...any) {
-	fmt.Fprintf(os.Stderr, "\033[31m"+format+"\033[0m\n", a...)
-	os.Exit(1)
-}
+// ErrAborted is returned by Confirm when the user declines to confirm.
+var ErrAborted = errors.New("aborted")
 
-func ConfirmOrAbort(format string, a ...any) {
+// Confirm prompts the user on stdin and returns ErrAborted unless the
+// user answers yes. It is only used by interactive CLI commands; callers
+// in library code propagate the returned error instead of exiting.
+func Confirm(format string, a ...any) error {
 	fmt.Fprintf(os.Stderr, format+" [y/n] ", a...)
 
 	reader := bufio.NewReader(os.Stdin)
 
 	input, err := reader.ReadString('\n')
 	if err != nil {
-		panic(err)
+		return err
 	}
 
 	// Normalize input: remove CR/LF/whitespace and compare in lowercase
 	normalized := strings.ToLower(strings.TrimSpace(input))
 	if normalized == "y" || normalized == "yes" {
-		return
+		return nil
 	}
 
-	ExitFail("Aborted.")
+	return ErrAborted
 }
 
-func MustGetUUID4String() string {
-	// does not match docs...
+func GetUUID4String() (string, error) {
 	u, err := uuid.NewV4()
 	if err != nil {
-		panic(err)
+		return "", err
 	}
 
-	return u.String()
+	return u.String(), nil
 }
 
 func IsValidUUID4String(str string) bool {
@@ -69,27 +70,27 @@ func IsValidStatus(status string) bool {
 	return StrSliceContains(ALL_STATUSES, status)
 }
 
-func ParseDueDateArg(dueStr string) (dateFilter string, dueDate time.Time) {
+func ParseDueDateArg(dueStr string) (dateFilter string, dueDate time.Time, err error) {
 	parts := strings.SplitN(dueStr, ":", 2)
 	if len(parts) != 2 {
-		ExitFail("Invalid due query format: " + dueStr + "\n" +
+		return "", time.Time{}, errors.New("invalid due query format: " + dueStr + "\n" +
 			"Expected format: due:YYYY-MM-DD, due:MM-DD, due:DD, due:next-monday, due:today, etc.")
 	}
 	if parts[1] == "none" || parts[1] == "any" {
 		if parts[0] != "due" {
-			ExitFail("Invalid due query format: " + dueStr + "\n" +
+			return "", time.Time{}, errors.New("invalid due query format: " + dueStr + "\n" +
 				"Use due:none or due:any without a date filter")
 		}
-		return parts[1], time.Time{}
+		return parts[1], time.Time{}, nil
 	}
 	if _, _, ok := parseDuePeriod("due:"+parts[1], time.Now()); ok {
-		ExitFail("Invalid due query format: " + dueStr + "\n" +
+		return "", time.Time{}, errors.New("invalid due query format: " + dueStr + "\n" +
 			"Use due:" + parts[1] + " without a date filter")
 	}
 	if parts[1] == "overdue" {
 		dateFilter = "before"
 		dueDate = startOfDay(time.Now())
-		return dateFilter, dueDate
+		return dateFilter, dueDate, nil
 	}
 	tagParts := strings.SplitN(parts[0], ".", 2)
 	if len(tagParts) == 2 {
@@ -98,15 +99,18 @@ func ParseDueDateArg(dueStr string) (dateFilter string, dueDate time.Time) {
 		dateFilters := map[string]struct{}{"after": {}, "before": {}, "on": {}, "in": {}}
 		_, ok := dateFilters[dateFilter]
 		if !ok && dateFilter != "" {
-			ExitFail("Invalid date filter format: " + dateFilter + "\n" +
+			return "", time.Time{}, errors.New("invalid date filter format: " + dateFilter + "\n" +
 				"Valid filters are: after, before, on, in")
 		}
 
 	} else {
 		dateFilter = ""
 	}
-	dueDate = ParseStrToDate(parts[1])
-	return dateFilter, dueDate
+	dueDate, err = ParseStrToDate(parts[1])
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return dateFilter, dueDate, nil
 }
 
 func SumInts(vals ...int) int {
@@ -174,7 +178,9 @@ func MakeTempFilename(id int, summary, ext string) string {
 	return fmt.Sprintf("dstask.*.%s.%s", loweredWithID, ext)
 }
 
-func MustEditBytes(data []byte, tmpFilename string) []byte {
+// EditBytes opens data in $EDITOR (default vim) via a temporary file and
+// returns the edited contents. It is only used by interactive CLI commands.
+func EditBytes(data []byte, tmpFilename string) ([]byte, error) {
 	editor := strings.Fields(os.Getenv("EDITOR"))
 
 	if len(editor) == 0 {
@@ -183,7 +189,7 @@ func MustEditBytes(data []byte, tmpFilename string) []byte {
 
 	tmpfile, err := os.CreateTemp("", tmpFilename)
 	if err != nil {
-		ExitFail("Could not create temporary file to edit")
+		return nil, fmt.Errorf("could not create temporary file to edit: %w", err)
 	}
 
 	defer func() {
@@ -194,24 +200,24 @@ func MustEditBytes(data []byte, tmpFilename string) []byte {
 
 	_, err = tmpfile.Write(data)
 	if err != nil {
-		ExitFail("Could not write to temporary file to edit")
+		return nil, fmt.Errorf("could not write to temporary file to edit: %w", err)
 	}
 
 	if err := tmpfile.Close(); err != nil {
-		ExitFail("Could not close temporary file to edit")
+		return nil, fmt.Errorf("could not close temporary file to edit: %w", err)
 	}
 
 	err = RunCmd(editor[0], append(editor[1:], tmpfile.Name())...)
 	if err != nil {
-		ExitFail("Failed to run $EDITOR")
+		return nil, fmt.Errorf("failed to run $EDITOR: %w", err)
 	}
 
 	data, err = os.ReadFile(tmpfile.Name())
 	if err != nil {
-		ExitFail("Could not read back temporary edited file")
+		return nil, fmt.Errorf("could not read back temporary edited file: %w", err)
 	}
 
-	return data
+	return data, nil
 }
 
 func StrSliceContains(haystack []string, needle string) bool {
@@ -244,7 +250,7 @@ func IsValidStateTransition(from string, to string) bool {
 	return false
 }
 
-func MustOpenBrowser(url string) {
+func OpenBrowser(url string) error {
 	var err error
 
 	switch runtime.GOOS {
@@ -255,12 +261,14 @@ func MustOpenBrowser(url string) {
 	case "darwin":
 		err = exec.Command("open", url).Start()
 	default:
-		ExitFail("unsupported platform")
+		return errors.New("unsupported platform")
 	}
 
 	if err != nil {
-		ExitFail("Failed to open browser")
+		return fmt.Errorf("failed to open browser: %w", err)
 	}
+
+	return nil
 }
 
 func DeduplicateStrings(s []string) []string {
@@ -280,7 +288,7 @@ func DeduplicateStrings(s []string) []string {
 	return s[:j]
 }
 
-// MustGetTermSize is implemented per-OS in util_unix.go and util_windows.go
+// GetTermSize is implemented per-OS in util_unix.go and util_windows.go
 
 func StdoutIsTTY() bool {
 	isTTY := isatty.IsTerminal(os.Stdout.Fd()) || isatty.IsCygwinTerminal(os.Stdout.Fd())

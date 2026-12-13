@@ -199,9 +199,9 @@ func TestMatchesFilterPriorities(t *testing.T) {
 		{"P1", Query{}, true},
 		{"P1", Query{Priority: "P1"}, true},
 		{"P2", Query{Priority: "P1"}, false},
-		{"P0", ParseQuery("P0", "P1"), true},
-		{"P1", ParseQuery("P0", "P1"), true},
-		{"P2", ParseQuery("P0", "P1"), false},
+		{"P0", parseQuery(t, "P0", "P1"), true},
+		{"P1", parseQuery(t, "P0", "P1"), true},
+		{"P2", parseQuery(t, "P0", "P1"), false},
 	}
 
 	for i, tc := range tests {

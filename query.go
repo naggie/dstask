@@ -3,6 +3,7 @@ package dstask
 // main task data structures
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -109,7 +110,7 @@ func (query Query) HasOperators() bool {
 }
 
 // ParseQuery parses the raw command line typed by the user.
-func ParseQuery(args ...string) Query {
+func ParseQuery(args ...string) (Query, error) {
 	var cmd string
 
 	var ids []int
@@ -184,12 +185,15 @@ func ParseQuery(args ...string) Query {
 		} else if strings.HasPrefix(lcItem, "due.") || strings.HasPrefix(lcItem, "due:") {
 			if start, end, ok := parseDuePeriod(lcItem, time.Now()); ok {
 				if dueDateSet {
-					ExitFail("Query should only have one due date")
+					return Query{}, errors.New("query should only have one due date")
 				}
 				dateFilterType, dueDate, dueEnd = "after", start, end
 				dueDateSet = true
 			} else {
-				filter, date := ParseDueDateArg(lcItem)
+				filter, date, err := ParseDueDateArg(lcItem)
+				if err != nil {
+					return Query{}, err
+				}
 				start, end, isRange := dueRange(dateFilterType, dueDate, filter, date)
 
 				switch {
@@ -199,9 +203,9 @@ func ParseQuery(args ...string) Query {
 				case isRange && dueEnd.IsZero() && !end.Before(start):
 					dateFilterType, dueDate, dueEnd = "after", start, end
 				case isRange && dueEnd.IsZero():
-					ExitFail("due.after must not be later than due.before")
+					return Query{}, errors.New("due.after must not be later than due.before")
 				default:
-					ExitFail("Query should only have one due date or due range")
+					return Query{}, errors.New("query should only have one due date or due range")
 				}
 			}
 		} else if strings.HasPrefix(lcItem, "template:") {
@@ -246,11 +250,11 @@ func ParseQuery(args ...string) Query {
 		Text:          strings.Join(words, " "),
 		Note:          strings.Join(notes, " "),
 		IgnoreContext: ignoreContext,
-	}
+	}, nil
 }
 
 // Merge applies a context to a new task. Returns new Query, does not mutate.
-func (query *Query) Merge(q2 Query) Query {
+func (query *Query) Merge(q2 Query) (Query, error) {
 	// dereference to make a copy of this query
 	q := *query
 
@@ -268,7 +272,7 @@ func (query *Query) Merge(q2 Query) Query {
 
 	if q2.Project != "" {
 		if q.Project != "" && q.Project != q2.Project {
-			ExitFail("Could not apply q2, project conflict")
+			return Query{}, errors.New("could not apply q2, project conflict")
 		} else {
 			q.Project = q2.Project
 		}
@@ -296,7 +300,7 @@ func (query *Query) Merge(q2 Query) Query {
 			q.Due, q.DueEnd, q.DateFilter = start, end, "after"
 		case q.Due != q2.Due || q.DueEnd != q2.DueEnd ||
 			!sameDateFilter(q.DateFilter, q2.DateFilter):
-			ExitFail("Could not apply q2, date filter conflict")
+			return Query{}, errors.New("could not apply q2, date filter conflict")
 		}
 	}
 
@@ -307,11 +311,11 @@ func (query *Query) Merge(q2 Query) Query {
 		case len(q2Priorities) > 1 && isSubset(q.priorities(), q2Priorities):
 			// the query narrows down the priorities of the context
 		default:
-			ExitFail("Could not apply q2, priority conflict")
+			return Query{}, errors.New("could not apply q2, priority conflict")
 		}
 	}
 
-	return q
+	return q, nil
 }
 
 // HasWildcardTags returns true if the query contains a tag filter like +team:*

@@ -35,6 +35,12 @@ func usage() {
 	)
 }
 
+// exitFail reports err to stderr in red and exits with status 1.
+func exitFail(format string, a ...any) {
+	fmt.Fprintf(os.Stderr, "\033[31m"+format+"\033[0m\n", a...)
+	os.Exit(1)
+}
+
 func main() {
 	if len(os.Args) != 2 {
 		usage()
@@ -47,7 +53,7 @@ func main() {
 	case "tw":
 		conf := dstask.NewConfig()
 		if err := tw.Do(conf); err != nil {
-			dstask.ExitFail(err.Error())
+			exitFail(err.Error())
 		}
 	case "github":
 		// Determine platform-safe default paths

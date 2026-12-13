@@ -18,7 +18,10 @@ func ProcessTask(repo string, task dstask.Task) error {
 	var localTask dstask.Task
 
 	for _, status := range dstask.ALL_STATUSES {
-		filepath := dstask.MustGetRepoPath(repo, status, task.UUID+".yml")
+		filepath, err := dstask.GetRepoPath(repo, status, task.UUID+".yml")
+		if err != nil {
+			return err
+		}
 
 		// TODO differentiate between "does not exist" and "file exist but got an error while loading"
 		// for now, we assume errors mean "do not exist"
@@ -54,7 +57,5 @@ func ProcessTask(repo string, task dstask.Task) error {
 		}
 	}
 
-	task.SaveToDisk(repo)
-
-	return nil
+	return task.SaveToDisk(repo)
 }

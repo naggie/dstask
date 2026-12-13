@@ -51,7 +51,10 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 	ts.repoPath = repoPath
 
 	// Construct our options struct by calling our passed-in TaskSetOpt functions.
-	ids := LoadIds(idsFilePath)
+	ids, err := LoadIds(idsFilePath)
+	if err != nil {
+		return nil, err
+	}
 
 	var statuses []string
 
@@ -173,23 +176,17 @@ func (ts *TaskSet) SortByResolved(dir SortByDirection) {
 	}
 }
 
-// MustLoadTask is the same as LoadTask, except it exits on error.
-func (ts *TaskSet) MustLoadTask(task Task) Task {
-	newTask, err := ts.LoadTask(task)
-	if err != nil {
-		ExitFail("%s, task %s", err, task.UUID)
-	}
-
-	return newTask
-}
-
 // LoadTask adds a task to the TaskSet, but only if it has a new uuid or no uuid.
 // Return annotated task.
 func (ts *TaskSet) LoadTask(task Task) (Task, error) {
 	task.Normalise()
 
 	if task.UUID == "" {
-		task.UUID = MustGetUUID4String()
+		uuid, err := GetUUID4String()
+		if err != nil {
+			return Task{}, err
+		}
+		task.UUID = uuid
 	}
 
 	if err := task.Validate(); err != nil {
@@ -233,12 +230,6 @@ func (ts *TaskSet) LoadTask(task Task) (Task, error) {
 // TODO maybe this is the place to check for invalid state transitions instead
 // of the main switch statement. Though, a future 3rdparty sync system could
 // need this to work regardless.
-func (ts *TaskSet) MustUpdateTask(task Task) {
-	if err := ts.UpdateTask(task); err != nil {
-		ExitFail(err.Error())
-	}
-}
-
 func (ts *TaskSet) UpdateTask(task Task) error {
 	task.Normalise()
 
@@ -302,15 +293,6 @@ func (ts *TaskSet) FilterOrganised() {
 			task.filtered = true
 		}
 	}
-}
-
-func (ts *TaskSet) MustGetByID(id int) Task {
-	task, err := ts.GetByID(id)
-	if err != nil {
-		ExitFail(err.Error())
-	}
-
-	return task
 }
 
 func (ts *TaskSet) GetByID(id int) (Task, error) {
@@ -419,12 +401,14 @@ func (ts *TaskSet) NumTotal() int {
 // save pending changes to disk
 // TODO return files that have been added/deleted/modified/renamed so they can
 // be passed to git add for performance, instead of doing git add .
-func (ts *TaskSet) SavePendingChanges() {
+func (ts *TaskSet) SavePendingChanges() error {
 	ids := make(IdsMap, len(ts.Tasks()))
 
 	for _, task := range ts.tasks {
 		if task.WritePending {
-			task.SaveToDisk(ts.repoPath)
+			if err := task.SaveToDisk(ts.repoPath); err != nil {
+				return err
+			}
 		}
 
 		if task.ID > 0 {
@@ -439,7 +423,7 @@ func (ts *TaskSet) SavePendingChanges() {
 	// possible for every ID to change. Therefore, tasks must retain their IDs
 	// locally. This replaced a system where tasks recorded their IDs, which
 	// can create merge conflicts in some (uncommon) cases.
-	ids.Save(ts.idsFilePath)
+	return ids.Save(ts.idsFilePath)
 }
 
 type SortByDirection string
