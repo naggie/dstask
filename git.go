@@ -102,11 +102,28 @@ func EnsureRepoExists(repoPath string) error {
 	return nil
 }
 
-// Sync performs a git pull, and then a git push. If any conflicts are encountered,
-// the user will need to resolve them.
+// Sync performs a git pull, and then a git push. Conflicting task changes are
+// merged automatically. If that fails, the merge is aborted and the user will
+// need to resolve the conflict manually.
 func Sync(repoPath string) error {
 	if err := RunGitCmd(repoPath, "pull", "--ff", "--no-rebase", "--no-edit", "--commit"); err != nil {
-		return err
+		// no merge in progress means the pull failed for another reason
+		_, mergeErr := gitOutput(repoPath, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+		if mergeErr != nil {
+			return err
+		}
+
+		if err := ResolveConflicts(repoPath); err != nil {
+			if abortErr := RunGitCmd(repoPath, "merge", "--abort"); abortErr != nil {
+				return fmt.Errorf("failed to abort merge after %w: %w", err, abortErr)
+			}
+
+			return fmt.Errorf(
+				"could not merge automatically, merge aborted. "+
+					"Resolve manually with dstask git pull: %w",
+				err,
+			)
+		}
 	}
 
 	return RunGitCmd(repoPath, "push")

@@ -195,9 +195,11 @@ is at ~/.dstask by default.
 	case CMD_SYNC:
 		helpStr = `Usage: dstask sync
 
-Synchronise with the remote git server. Runs git pull then git push. If there
-are conflicts that cannot be automatically resolved, it is necessary to
-manually resolve them in  ~/.dstask or with the "task git" command.
+Synchronise with the remote git server. Runs git pull then git push.
+Conflicting changes to tasks are merged field by field. Fields changed
+differently on both machines keep the local value and record the other in the
+notes. Other conflicts abort the merge, and must be resolved manually in
+~/.dstask or with the "dstask git" command.
 `
 	case CMD_GIT:
 		helpStr = `Usage: dstask git <args...>

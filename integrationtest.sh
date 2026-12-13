@@ -108,7 +108,7 @@ unset DSTASK_FAKE_PTY
 
 # set the bare repository as upstream origin to test sync against, and then push to it
 git -C $DSTASK_GIT_REPO remote add origin $UPSTREAM_BARE_REPO
-git -C $DSTASK_GIT_REPO push -u origin master:master
+git -C $DSTASK_GIT_REPO push -u origin HEAD
 ./dstask sync
 
 # cause independent changes (could be from separate downstream repositories,

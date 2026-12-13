@@ -369,12 +369,21 @@ Context is not synchronised between machines.
 # Dealing with merge conflicts
 
 Dstask is written in such a way that merge conflicts should not happen, unless
-a task is edited independently on 2 or more machines without synchronising. In
-practice this happens rarely; however when it does happen dstask will fail to
-commit and warn you. You'll then need to go to the underlying `~/.dstask` git
-repository and resolve manually before committing and running `dstask sync`. In
-some rare cases the ID can conflict. This is something dstask will soon be
-equipped to handle automatically when the `sync` command runs.
+a task is edited independently on 2 or more machines without synchronising.
+When this happens, `dstask sync` merges the conflicting tasks field by field:
+
+- a field changed on one machine only takes that change
+- tags and dependencies added or removed on either machine are merged
+- notes are merged as text. If both machines changed the same lines, the
+  conflict markers are left in the notes to tidy up with `dstask note`
+- a field changed differently on both machines keeps the local value, and the
+  other value is added to the notes as `sync conflict: <field> was <value> on
+  other side`
+- if the status differs, `resolved` wins, otherwise the local status is kept
+- a task deleted on one machine and edited on the other is kept
+
+If a conflicting file is not a task, the merge is aborted and must be resolved
+manually in the `~/.dstask` git repository, or with `dstask git pull`.
 
 # Performance
 
