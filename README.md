@@ -223,6 +223,7 @@ modify              : Set attributes for a task
 edit                : Edit task with text editor
 undo                : Undo last action with git revert
 sync                : Pull then push to git repository, automatic merge commit.
+migrate             : Convert all tasks to Markdown with YAML front matter.
 open                : Open all URLs found in summary/annotations
 git                 : Pass a command to git in the repository. Used for push/pull.
 remove              : Remove a task (use to remove tasks added by mistake)
@@ -403,7 +404,11 @@ See [etc/PERFORMANCE.md](etc/PERFORMANCE.md)
 
 # Database
 
-See [etc/DATABASE_FORMAT.md](etc/DATABASE_FORMAT.md)
+Upgrading dstask keeps your tasks in YAML. To switch to Markdown,
+**upgrade and sync all machines first**. Older versions cannot see Markdown
+tasks. Run `dstask migrate` in a clean repository on one machine, then
+`dstask sync` there and on the others. See [the database format](etc/DATABASE_FORMAT.md)
+for migration and recovery details.
 
 The default database location is:
 

@@ -192,10 +192,19 @@ To see commit history. For more complicated history manipulation it may be best
 to revert/rebase/merge on the dstask repository itself. The dstask repository
 is at ~/.dstask by default.
 `
+	case CMD_MIGRATE:
+		helpStr = `Usage: dstask migrate
+
+Convert all tasks, including resolved tasks, to Markdown with YAML front matter
+in one Git commit. Upgrade and sync all machines first: older clients
+cannot read Markdown tasks. Requires a clean repository. Run dstask sync after.
+`
 	case CMD_SYNC:
 		helpStr = `Usage: dstask sync
 
 Synchronise with the remote git server. Runs git pull then git push.
+In migrated repositories, sync converts incoming YAML tasks to Markdown
+before pushing. Other repositories keep using YAML.
 Conflicting changes to tasks are merged field by field. Fields changed
 differently on both machines keep the local value and record the other in the
 notes. Other conflicts abort the merge, and must be resolved manually in
@@ -316,6 +325,7 @@ modify              : Change task attributes specified on command line
 edit                : Edit task with text editor
 undo                : Undo last n commits
 sync                : Pull then push to git repository, automatic merge commit.
+migrate             : Convert YAML tasks to Markdown.
 open                : Open all URLs found in summary/annotations
 git                 : Pass a command to git in the repository. Used for push/pull.
 remove              : Remove a task (use to remove tasks added by mistake)
