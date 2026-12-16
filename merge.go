@@ -4,15 +4,15 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
-
-	"gopkg.in/yaml.v3"
 )
 
 // gitOutput runs git in the dstask repo and returns stdout.
@@ -23,33 +23,47 @@ func gitOutput(repoPath string, args ...string) ([]byte, error) {
 	return cmd.Output()
 }
 
-// ResolveConflicts finishes a merge left by a failed git pull. Each task
-// with a conflicted file is merged field by field from the merge base, HEAD
-// and MERGE_HEAD, then the merge is committed. Anything it cannot handle is
-// returned as an error with the merge still in progress.
-func ResolveConflicts(repoPath string) error {
-	out, err := gitOutput(repoPath, "diff", "--name-only", "--diff-filter=U", "-z")
+// splitPaths splits the NUL separated path list printed by git -z.
+func splitPaths(out []byte) []string {
+	if len(out) == 0 {
+		return nil
+	}
+
+	return strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+}
+
+// taskPathUUID returns the UUID of the task stored at a repo relative path.
+func taskPathUUID(p string) (string, bool) {
+	if !StrSliceContains(ALL_STATUSES, path.Dir(p)) {
+		return "", false
+	}
+
+	uuid, _, ok := parseTaskFilename(path.Base(p))
+
+	return uuid, ok
+}
+
+// Only path changes can hide a status or format conflict from Git. Leave
+// clean content merges alone, including edits by older YAML clients.
+func changedTaskPaths(repoPath, from, to string) (map[string]bool, error) {
+	out, err := gitOutput(repoPath, "diff", "--name-only", "--no-renames", "--diff-filter=AD", "-z", from, to)
 	if err != nil {
-		return fmt.Errorf("failed to list conflicted files: %w", err)
+		return nil, fmt.Errorf("failed to diff %s..%s: %w", from, to, err)
 	}
 
-	var uuids []string
+	uuids := make(map[string]bool)
 
-	for _, p := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
-		status := path.Dir(p)
-		name := path.Base(p)
-		uuid := strings.TrimSuffix(name, ".yml")
-
-		if !StrSliceContains(ALL_STATUSES, status) || len(name) != TASK_FILENAME_LEN ||
-			!IsValidUUID4String(uuid) {
-			return fmt.Errorf("conflicted file %s is not a task", p)
-		}
-
-		if !StrSliceContains(uuids, uuid) {
-			uuids = append(uuids, uuid)
+	for _, p := range splitPaths(out) {
+		if uuid, ok := taskPathUUID(p); ok {
+			uuids[uuid] = true
 		}
 	}
 
+	return uuids, nil
+}
+
+// ResolveConflicts handles Git conflicts and tasks moved on both sides.
+func ResolveConflicts(repoPath string) error {
 	baseOut, err := gitOutput(repoPath, "merge-base", "HEAD", "MERGE_HEAD")
 	if err != nil {
 		return fmt.Errorf("failed to find merge base: %w", err)
@@ -57,89 +71,186 @@ func ResolveConflicts(repoPath string) error {
 
 	base := strings.TrimSpace(string(baseOut))
 
-	for _, uuid := range uuids {
-		baseTask, err := taskAtRev(repoPath, base, uuid)
-		if err != nil {
-			return err
-		}
-
-		ours, err := taskAtRev(repoPath, "HEAD", uuid)
-		if err != nil {
-			return err
-		}
-
-		theirs, err := taskAtRev(repoPath, "MERGE_HEAD", uuid)
-		if err != nil {
-			return err
-		}
-
-		// A task deleted on one side and edited on the other is kept: the
-		// edit carries information, the deletion can be repeated.
-		var merged Task
-
-		switch {
-		case ours == nil:
-			merged = *theirs
-		case theirs == nil:
-			merged = *ours
-		default:
-			if baseTask == nil {
-				baseTask = &Task{UUID: uuid}
-			}
-
-			merged, err = mergeTasks(*baseTask, *ours, *theirs)
-			if err != nil {
-				return err
-			}
-		}
-
-		if err := merged.SaveToDisk(repoPath); err != nil {
-			return err
-		}
-
-		fmt.Printf("Merged conflicting changes to task: %s\n", merged.Summary)
+	ours, err := changedTaskPaths(repoPath, base, "HEAD")
+	if err != nil {
+		return err
 	}
 
-	if err := RunGitCmd(repoPath, "add", "-A"); err != nil {
-		return fmt.Errorf("failed to add merged tasks: %w", err)
+	theirs, err := changedTaskPaths(repoPath, base, "MERGE_HEAD")
+	if err != nil {
+		return err
+	}
+
+	uuids := make(map[string]bool)
+	for uuid := range ours {
+		if theirs[uuid] {
+			uuids[uuid] = true
+		}
+	}
+
+	// A manual edit under another status or extension may be invisible
+	// to Git's path-based conflict detection. Don't replace it.
+	status, err := gitOutput(repoPath, "status", "--porcelain", "--no-renames", "-uall", "-z")
+	if err != nil {
+		return err
+	}
+	for _, entry := range splitPaths(status) {
+		p := entry[3:]
+		uuid, ok := taskPathUUID(p)
+		switch entry[:2] {
+		case "DD", "AU", "UD", "UA", "DU", "AA", "UU":
+			if p == versionFile {
+				return fmt.Errorf("conflicting database versions in %s", versionFile)
+			}
+			if !ok {
+				return fmt.Errorf("conflicted file %s is not a task", p)
+			}
+			uuids[uuid] = true
+		default:
+			if entry[1] != ' ' && (uuids[uuid] || p == versionFile) {
+				return fmt.Errorf("uncommitted change to %s; commit or stash it before syncing", p)
+			}
+		}
+	}
+
+	format, err := repoFormat(repoPath)
+	if err != nil {
+		return err
+	}
+	for _, uuid := range slices.Sorted(maps.Keys(uuids)) {
+		if err := resolveTask(repoPath, base, uuid, format == taskExtMarkdown); err != nil {
+			return err
+		}
+	}
+
+	if len(uuids) != 0 {
+		// Include removed index entries as well as newly written files.
+		files, err := gitOutput(repoPath, "ls-files", "-z", "--cached", "--others", "--deduplicate")
+		if err != nil {
+			return err
+		}
+		var paths []string
+		for _, p := range splitPaths(files) {
+			if uuid, ok := taskPathUUID(p); ok && uuids[uuid] {
+				paths = append(paths, p)
+			}
+		}
+		if err := stagePaths(repoPath, paths); err != nil {
+			return fmt.Errorf("failed to stage merged tasks: %w", err)
+		}
+	}
+
+	if err := checkSyncTasks(repoPath, format); err != nil {
+		return err
 	}
 
 	return RunGitCmd(repoPath, "commit", "--no-gpg-sign", "--no-edit")
 }
 
-// taskAtRev loads a task from whichever status directory holds it at rev. It
-// returns nil if the task does not exist at rev.
-func taskAtRev(repoPath, rev, uuid string) (*Task, error) {
-	for _, status := range ALL_STATUSES {
-		p := status + "/" + uuid + ".yml"
-
-		// ls-tree prints nothing for a missing path, where show would fail
-		// and leave no way to tell absence from a real error.
-		ls, err := gitOutput(repoPath, "ls-tree", "--name-only", rev, "--", p)
-		if err != nil {
-			return nil, fmt.Errorf("failed to list %s at %s: %w", p, rev, err)
-		}
-
-		if len(ls) == 0 {
-			continue
-		}
-
-		data, err := gitOutput(repoPath, "show", rev+":"+p)
-		if err != nil {
-			return nil, fmt.Errorf("failed to read %s at %s: %w", p, rev, err)
-		}
-
-		t := Task{UUID: uuid}
-		if err := yaml.Unmarshal(data, &t); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal %s at %s: %w", p, rev, err)
-		}
-
-		t.Status = status
-
-		return &t, nil
+// An edit wins over deletion, but a format conversion alone does not.
+func resolveTask(repoPath, base, uuid string, strictYAML bool) error {
+	baseTask, err := taskAtRev(repoPath, base, uuid, false)
+	if err != nil {
+		return err
+	}
+	ours, err := taskAtRev(repoPath, "HEAD", uuid, strictYAML)
+	if err != nil {
+		return err
+	}
+	theirs, err := taskAtRev(repoPath, "MERGE_HEAD", uuid, strictYAML)
+	if err != nil {
+		return err
 	}
 
-	return nil, nil
+	var merged *Task
+
+	switch {
+	case ours == nil && theirs == nil:
+	case ours == nil:
+		if baseTask == nil || !theirs.Equals(*baseTask) {
+			merged = theirs
+		}
+	case theirs == nil:
+		if baseTask == nil || !ours.Equals(*baseTask) {
+			merged = ours
+		}
+	default:
+		if baseTask == nil {
+			baseTask = &Task{UUID: uuid}
+		}
+		m, err := mergeTasks(*baseTask, *ours, *theirs)
+		if err != nil {
+			return err
+		}
+
+		merged = &m
+	}
+
+	if merged == nil {
+		return removeTaskFiles(repoPath, uuid)
+	}
+
+	if err := merged.saveReplacingCopies(repoPath); err != nil {
+		return err
+	}
+
+	fmt.Printf("Merged changes to task: %s\n", merged.Summary)
+
+	return nil
+}
+
+func removeTaskFiles(repoPath, uuid string) error {
+	for _, status := range ALL_STATUSES {
+		for _, ext := range taskExtensions {
+			err := os.Remove(filepath.Join(repoPath, status, uuid+ext))
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("could not remove task %s: %w", uuid, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// taskAtRev reads a single task at rev, or nil if absent. A revision with
+// multiple copies is ambiguous; don't guess which edits to keep.
+func taskAtRev(repoPath, rev, uuid string, strictYAML bool) (*Task, error) {
+	args := []string{"ls-tree", "--name-only", "-z", rev, "--"}
+
+	for _, status := range ALL_STATUSES {
+		for _, ext := range taskExtensions {
+			args = append(args, status+"/"+uuid+ext)
+		}
+	}
+
+	// ls-tree prints nothing for a missing path, where show would fail and
+	// leave no way to tell absence from a real error.
+	out, err := gitOutput(repoPath, args...)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list task %s at %s: %w", uuid, rev, err)
+	}
+
+	paths := splitPaths(out)
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	if len(paths) > 1 {
+		return nil, fmt.Errorf("multiple files for task %s at %s: %s", uuid, rev, strings.Join(paths, ", "))
+	}
+
+	p := paths[0]
+	data, err := gitOutput(repoPath, "show", rev+":"+p)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read %s at %s: %w", p, rev, err)
+	}
+
+	ext := path.Ext(p)
+	t := Task{UUID: uuid}
+	if err := decodeTaskData(data, ext, &t, strictYAML || ext == taskExtMarkdown); err != nil {
+		return nil, fmt.Errorf("failed to decode %s at %s: %w", p, rev, err)
+	}
+	t.Status = path.Dir(p)
+	return &t, nil
 }
 
 // mergeTasks does a field by field three-way merge. A field changed on one
@@ -159,7 +270,13 @@ func mergeTasks(base, ours, theirs Task) (Task, error) {
 		"delegatedto", base.DelegatedTo, ours.DelegatedTo, theirs.DelegatedTo, &lost,
 	)
 	m.Subtasks = merge3("subtasks", base.Subtasks, ours.Subtasks, theirs.Subtasks, &lost)
-	m.Created = merge3("created", base.Created.UTC(), ours.Created.UTC(), theirs.Created.UTC(), &lost)
+	m.Created = merge3(
+		"created",
+		base.Created.UTC(),
+		ours.Created.UTC(),
+		theirs.Created.UTC(),
+		&lost,
+	)
 	m.Resolved = merge3(
 		"resolved", base.Resolved.UTC(), ours.Resolved.UTC(), theirs.Resolved.UTC(), &lost,
 	)
