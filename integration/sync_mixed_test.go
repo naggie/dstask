@@ -238,7 +238,13 @@ func TestSyncRefusesLossyConversion(t *testing.T) {
 	p := path.Join(repoB, trackedTaskFiles(t, repoB)[0])
 	data, err := os.ReadFile(p)
 	require.NoError(t, err)
-	data = append(data, []byte("custom: keep\n")...)
+	// Match the checkout's line endings so git merge --abort restores the
+	// exact bytes even when core.autocrlf is enabled.
+	lineEnding := "\n"
+	if strings.HasSuffix(string(data), "\r\n") {
+		lineEnding = "\r\n"
+	}
+	data = append(data, "custom: keep"+lineEnding...)
 	require.NoError(t, os.WriteFile(p, data, 0o600))
 	git(t, "-C", repoB, "commit", "-qam", "local metadata")
 

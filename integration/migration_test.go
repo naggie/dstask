@@ -32,7 +32,9 @@ func migrationRepo(t *testing.T) (string, func(...string) []byte, func(...string
 
 func TestMigrateRepository(t *testing.T) {
 	repo, run, gitCmd := migrationRepo(t)
+	gitCmd("config", "core.autocrlf", "true")
 	run("add", "old")
+	run("note", "1", "old\r\nnotes")
 	run("done", "1")
 	run("add", "current")
 	run("note", "1", "# title\n\n---\nbody")
@@ -46,7 +48,7 @@ func TestMigrateRepository(t *testing.T) {
 	require.NotContains(t, gitCmd("ls-files"), ".yml")
 	require.Equal(t, 2, strings.Count(gitCmd("ls-files"), ".md"))
 	require.Equal(t, before, unmarshalTaskArray(t, run("show-open")))
-	require.Contains(t, tasksBySummary(t, run("show-resolved")), "old")
+	require.Equal(t, "old\r\nnotes", tasksBySummary(t, run("show-resolved"))["old"].Notes)
 	head := gitCmd("rev-parse", "HEAD")
 	run("migrate")
 	require.Equal(t, head, gitCmd("rev-parse", "HEAD"))
@@ -278,8 +280,9 @@ func TestMigrateRefusesDivergentCopiesAfterGitMerge(t *testing.T) {
 	head := gitCmd("rev-parse", "HEAD")
 	_, exit, ok := testCmd(repo)("migrate")
 	require.False(t, ok)
-	require.Contains(t, string(exit.Stderr), legacy)
-	require.Contains(t, string(exit.Stderr), strings.TrimSuffix(legacy, ".yml")+".md")
+	diagnostic := filepath.ToSlash(string(exit.Stderr))
+	require.Contains(t, diagnostic, legacy)
+	require.Contains(t, diagnostic, strings.TrimSuffix(legacy, ".yml")+".md")
 	require.Equal(t, head, gitCmd("rev-parse", "HEAD"))
 	require.Empty(t, gitCmd("status", "--porcelain"))
 }
