@@ -40,8 +40,13 @@ type Project struct {
 	Priority string `json:"priority"`
 }
 
-// LoadTaskSet constructs a TaskSet from a repo path..
+// LoadTaskSet reads both YAML and Markdown tasks without converting them.
 func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, error) {
+	format, err := repoFormat(repoPath)
+	if err != nil {
+		return nil, err
+	}
+
 	// Initialise an empty TaskSet
 	var ts TaskSet
 	ts.tasksByUUID = make(map[string]*Task)
@@ -69,6 +74,7 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 		statuses = NON_RESOLVED_STATUSES
 	}
 
+	warnOnMarkdown := format == taskExtYAML
 	for _, status := range statuses {
 		dir := filepath.Join(repoPath, status)
 
@@ -89,15 +95,30 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 				continue
 			}
 
-			path := filepath.Join(dir, finfo.Name())
+			uuid, ext, ok := parseTaskFilename(finfo.Name())
+			if !ok {
+				log.Printf("invalid task filename: %s", finfo.Name())
+				continue
+			}
+			if warnOnMarkdown && ext == taskExtMarkdown {
+				warnMissingVersion()
+				warnOnMarkdown = false
+			}
+			if ts.tasksByUUID[uuid] != nil {
+				return nil, fmt.Errorf(
+					"multiple files for task %s; resolve before continuing",
+					uuid,
+				)
+			}
 
-			t, err := unmarshalTask(path, finfo, ids, status)
+			t, err := loadTask(filepath.Join(dir, finfo.Name()), uuid, status, ext)
 			if err != nil {
 				log.Printf("error loading task: %v\n", err)
 
 				continue
 			}
 
+			t.ID = ids[uuid]
 			if _, err := ts.LoadTask(t); err != nil {
 				log.Printf("error loading task: %v\n", err)
 
@@ -217,7 +238,7 @@ func (ts *TaskSet) LoadTask(task Task) (Task, error) {
 
 	if task.Created.IsZero() {
 		task.Created = time.Now()
-		task.WritePending = true
+		task.WritePending = task.writeErr == nil
 	}
 
 	ts.tasks = append(ts.tasks, &task)

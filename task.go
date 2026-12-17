@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"reflect"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"time"
-
-	yaml "gopkg.in/yaml.v2"
 )
 
 type SubTask struct {
@@ -59,6 +57,9 @@ type Task struct {
 	// TaskSet uses this to indicate if a given task is excluded by a filter
 	// (context etc)
 	filtered bool `json:"-"`
+
+	// Markdown front matter can contain keys that a rewrite would discard.
+	writeErr error
 }
 
 // Equals returns whether t2 equals task.
@@ -80,7 +81,7 @@ func (t Task) Equals(t2 Task) bool {
 		return false
 	}
 
-	if !reflect.DeepEqual(t.Tags, t2.Tags) {
+	if !slices.Equal(t.Tags, t2.Tags) {
 		return false
 	}
 
@@ -96,11 +97,11 @@ func (t Task) Equals(t2 Task) bool {
 		return false
 	}
 
-	if !reflect.DeepEqual(t.Subtasks, t2.Subtasks) {
+	if !slices.Equal(t.Subtasks, t2.Subtasks) {
 		return false
 	}
 
-	if !reflect.DeepEqual(t.Dependencies, t2.Dependencies) {
+	if !slices.Equal(t.Dependencies, t2.Dependencies) {
 		return false
 	}
 
@@ -109,39 +110,6 @@ func (t Task) Equals(t2 Task) bool {
 	}
 
 	return true
-}
-
-// Unmarshal a Task from disk. We explicitly pass status, because the caller
-// already knows the status, and can override the status declared in yaml.
-func unmarshalTask(path string, finfo os.DirEntry, ids IdsMap, status string) (Task, error) {
-	if len(finfo.Name()) != TASK_FILENAME_LEN {
-		return Task{}, fmt.Errorf("filename does not encode UUID %s (wrong length)", finfo.Name())
-	}
-
-	uuid := finfo.Name()[0:36]
-	if !IsValidUUID4String(uuid) {
-		return Task{}, fmt.Errorf("filename does not encode UUID %s", finfo.Name())
-	}
-
-	t := Task{
-		UUID:   uuid,
-		Status: status,
-		ID:     ids[uuid],
-	}
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Task{}, fmt.Errorf("failed to read %s", finfo.Name())
-	}
-
-	err = yaml.Unmarshal(data, &t)
-	if err != nil {
-		return Task{}, fmt.Errorf("failed to unmarshal %s", finfo.Name())
-	}
-
-	t.Status = status
-
-	return t, nil
 }
 
 func (t Task) String() string {
@@ -343,55 +311,87 @@ func (t *Task) Modify(query Query) {
 	t.Notes += query.Note
 }
 
+// SaveToDisk writes the task to the directory of its status, or removes it
+// if deleted, replacing the single stored copy wherever it was. A task stored
+// in more than one file is refused: the copies may hold diverging edits.
 func (t *Task) SaveToDisk(repoPath string) error {
+	return t.save(repoPath, false)
+}
+
+// saveReplacingCopies is SaveToDisk for a task reconciled from all of its
+// stored copies during merge resolution: every other copy, in any
+// status and format, is removed after the write.
+func (t *Task) saveReplacingCopies(repoPath string) error {
+	return t.save(repoPath, true)
+}
+
+func (t *Task) save(repoPath string, replaceCopies bool) error {
+	if t.writeErr != nil {
+		return t.writeErr
+	}
+
 	// save should be idempotent
 	t.WritePending = false
 
-	filepath, err := GetRepoPath(repoPath, t.Status, t.UUID+".yml")
+	files, err := taskFiles(repoPath, t.UUID)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to locate task %s: %w", t, err)
 	}
+
+	if len(files) > 1 && !replaceCopies {
+		paths := make([]string, len(files))
+		for i, f := range files {
+			paths[i] = filepath.Join(f.status, t.UUID+f.ext)
+		}
+
+		return fmt.Errorf(
+			"task %s is stored in multiple files (%s); resolve before continuing",
+			t, strings.Join(paths, ", "),
+		)
+	}
+
+	keep := taskFile{}
 
 	if t.Deleted {
-		// Task is marked deleted. Delete from its current status directory.
-		if err := os.Remove(filepath); err != nil {
-			return fmt.Errorf("could not remove task %s: %w", filepath, err)
+		if len(files) == 0 {
+			return fmt.Errorf("could not remove task %s: not found", t)
 		}
 	} else {
-		// Task is not deleted, and will be written to disk to a directory
-		// that indicates its current status. We make a shallow copy first,
-		// and we set Status to empty string. This shallow copy is serialised
-		// to disk, with the Status field omitted. This avoids redundant data.
-		taskCp := *t
-		taskCp.Status = ""
-
-		d, err := yaml.Marshal(&taskCp)
-		if err != nil {
-			return fmt.Errorf("failed to marshal task %s: %w", t, err)
-		}
-
-		err = os.WriteFile(filepath, d, 0o600)
-		if err != nil {
-			return fmt.Errorf("failed to write task %s: %w", t, err)
-		}
-	}
-
-	// Delete task from other status directories. Only one copy should exist, at most.
-	for _, st := range ALL_STATUSES {
-		if st == t.Status {
-			continue
-		}
-
-		filepath, err := GetRepoPath(repoPath, st, t.UUID+".yml")
+		ext, err := writeFormat(repoPath, files)
 		if err != nil {
 			return err
 		}
 
-		if _, err := os.Stat(filepath); !os.IsNotExist(err) {
-			err := os.Remove(filepath)
-			if err != nil {
-				return fmt.Errorf("could not remove task %s: %w", filepath, err)
-			}
+		p, err := GetRepoPath(repoPath, t.Status, t.UUID+ext)
+		if err != nil {
+			return err
+		}
+
+		// Status is omitted from the file: the directory records it.
+		taskCp := *t
+		taskCp.Status = ""
+
+		d, err := encodeTask(taskCp, ext)
+		if err != nil {
+			return fmt.Errorf("failed to encode task %s: %w", t, err)
+		}
+
+		if err := os.WriteFile(p, d, 0o600); err != nil {
+			return fmt.Errorf("failed to write task %s: %w", t, err)
+		}
+
+		keep = taskFile{t.Status, ext}
+	}
+
+	// only one copy should exist, at most
+	for _, f := range files {
+		if f == keep {
+			continue
+		}
+
+		p := filepath.Join(repoPath, f.status, t.UUID+f.ext)
+		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("could not remove task %s: %w", p, err)
 		}
 	}
 

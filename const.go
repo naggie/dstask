@@ -44,6 +44,7 @@ const (
 	CMD_EDIT             = "edit"
 	CMD_UNDO             = "undo"
 	CMD_SYNC             = "sync"
+	CMD_MIGRATE          = "migrate"
 	CMD_OPEN             = "open"
 	CMD_GIT              = "git"
 	CMD_SHOW_NEXT        = "show-next"
@@ -74,8 +75,7 @@ const (
 	PRIORITY_NORMAL   = "P2"
 	PRIORITY_LOW      = "P3"
 
-	MAX_TASKS_OPEN    = 10000
-	TASK_FILENAME_LEN = 40
+	MAX_TASKS_OPEN = 10000
 
 	// if the terminal is too short, show this many tasks anyway.
 	MIN_TASKS_SHOWN = 8
@@ -167,6 +167,7 @@ var ALL_CMDS = []string{
 	CMD_EDIT,
 	CMD_UNDO,
 	CMD_SYNC,
+	CMD_MIGRATE,
 	CMD_OPEN,
 	CMD_GIT,
 	CMD_SHOW_NEXT,
