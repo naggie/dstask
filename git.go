@@ -108,6 +108,7 @@ func mergeInProgress(repo string) bool {
 	return err == nil
 }
 
+// Stage generated task files verbatim: CRLF in a Markdown note is data.
 // Stream exact paths so large migrations don't exceed the argument limit.
 func stagePaths(repo string, paths []string) error {
 	if len(paths) == 0 {
@@ -117,6 +118,8 @@ func stagePaths(repo string, paths []string) error {
 		"git",
 		"-C",
 		repo,
+		"-c",
+		"core.autocrlf=false",
 		"add",
 		"-f",
 		"--pathspec-from-file=-",

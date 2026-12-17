@@ -160,8 +160,11 @@ func migrateTasks(repo, format string) error {
 	if err != nil {
 		return err
 	}
+	// Accept CRLF in checked-out YAML as clean without expanding LF in
+	// the new Markdown files on checkout.
 	_, err = gitOutput(
 		repo,
+		"-c", "core.autocrlf=input",
 		"merge",
 		"--ff-only",
 		"--no-overwrite-ignore",
