@@ -55,13 +55,8 @@ func TestSyncMergesConflictingTaskChanges(t *testing.T) {
 	repoA, cleanupA := makeDstaskRepo(t)
 	defer cleanupA()
 
-	remote, err := os.MkdirTemp("", "dstask-remote")
-	require.NoError(t, err)
-	defer os.RemoveAll(remote)
-
-	repoB, err := os.MkdirTemp("", "dstask-b")
-	require.NoError(t, err)
-	defer os.RemoveAll(repoB)
+	remote := t.TempDir()
+	repoB := t.TempDir()
 
 	a := testCmd(repoA)
 	b := testCmd(repoB)
@@ -164,13 +159,8 @@ func TestSyncAbortsMergeOnNonTaskConflict(t *testing.T) {
 	repoA, cleanupA := makeDstaskRepo(t)
 	defer cleanupA()
 
-	remote, err := os.MkdirTemp("", "dstask-remote")
-	require.NoError(t, err)
-	defer os.RemoveAll(remote)
-
-	repoB, err := os.MkdirTemp("", "dstask-b")
-	require.NoError(t, err)
-	defer os.RemoveAll(repoB)
+	remote := t.TempDir()
+	repoB := t.TempDir()
 
 	a := testCmd(repoA)
 	b := testCmd(repoB)

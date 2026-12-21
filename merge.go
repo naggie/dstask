@@ -366,7 +366,11 @@ func mergeText(base, ours, theirs string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	defer os.RemoveAll(dir)
+	defer func() {
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to remove temporary merge directory: %v\n", err)
+		}
+	}()
 
 	var paths []string
 
