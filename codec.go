@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	yaml "gopkg.in/yaml.v2"
@@ -137,18 +138,14 @@ func decodeTaskData(data []byte, ext string, t *Task, strict bool) error {
 		return fmt.Errorf("unknown task file extension %q", ext)
 	}
 
-	// an empty list and an absent one are the same; keep comparisons stable
-	// across formats.
-	if len(t.Tags) == 0 {
-		t.Tags = nil
+	// Front matter omits empty lists. Keep the JSON output as [], not null.
+	if t.Tags == nil {
+		t.Tags = []string{}
 	}
 
+	// merge3 would treat empty and absent lists as different values.
 	if len(t.Subtasks) == 0 {
 		t.Subtasks = nil
-	}
-
-	if len(t.Dependencies) == 0 {
-		t.Dependencies = nil
 	}
 
 	return nil
@@ -249,41 +246,29 @@ func encodeTask(t Task, ext string) ([]byte, error) {
 
 // ReadTask loads the task with the given UUID from whichever status
 // directory and format holds it, or returns nil if there is none. A task
-// stored in more than one file is an error.
+// with several copies is an error, unless all are YAML: then the first is used.
 func ReadTask(repoPath, uuid string) (*Task, error) {
-	var (
-		found *Task
-		where string
-	)
-
-	for _, status := range ALL_STATUSES {
-		for _, ext := range taskExtensions {
-			p := filepath.Join(repoPath, status, uuid+ext)
-
-			data, err := os.ReadFile(p)
-			if os.IsNotExist(err) {
-				continue
-			}
-
-			if err != nil {
-				return nil, fmt.Errorf("failed to read %s: %w", p, err)
-			}
-
-			if found != nil {
-				return nil, fmt.Errorf("task %s is stored twice: %s and %s", uuid, where, p)
-			}
-
-			t := Task{UUID: uuid, Status: status}
-			if err := decodeTask(data, ext, &t); err != nil {
-				return nil, fmt.Errorf("failed to decode %s: %w", p, err)
-			}
-
-			t.Status = status
-			found, where = &t, p
-		}
+	files, err := taskFiles(repoPath, uuid)
+	if err != nil || len(files) == 0 {
+		return nil, err
 	}
 
-	return found, nil
+	f := files[0]
+	if len(files) > 1 && hasMarkdown(files) {
+		return nil, fmt.Errorf("task %s is stored twice: %s/*%s and %s/*%s",
+			uuid, f.status, f.ext, files[1].status, files[1].ext)
+	}
+
+	t, err := loadTask(filepath.Join(repoPath, f.status, uuid+f.ext), uuid, f.status, f.ext)
+	if err != nil {
+		return nil, err
+	}
+
+	if t.writeErr != nil {
+		return nil, t.writeErr
+	}
+
+	return &t, nil
 }
 
 type taskFile struct {
@@ -311,6 +296,10 @@ func taskFiles(repoPath, uuid string) ([]taskFile, error) {
 	return files, nil
 }
 
+func hasMarkdown(files []taskFile) bool {
+	return slices.ContainsFunc(files, func(f taskFile) bool { return f.ext == taskExtMarkdown })
+}
+
 // The repository format applies to new tasks. Edits and status moves keep
 // the stored format. A merge across an explicit migration keeps Markdown.
 func writeFormat(repoPath string, files []taskFile) (string, error) {
@@ -319,10 +308,8 @@ func writeFormat(repoPath string, files []taskFile) (string, error) {
 		return ext, err
 	}
 
-	for _, f := range files {
-		if f.ext == taskExtMarkdown {
-			return taskExtMarkdown, nil
-		}
+	if hasMarkdown(files) {
+		return taskExtMarkdown, nil
 	}
 
 	return taskExtYAML, nil

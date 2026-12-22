@@ -84,6 +84,7 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 	queued := make(map[string]bool)
 
 	warnOnMarkdown := format == taskExtYAML
+	markdown := make(map[string]bool)
 	for _, status := range statuses {
 		dir := filepath.Join(repoPath, status)
 
@@ -113,7 +114,14 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 				warnMissingVersion()
 				warnOnMarkdown = false
 			}
+			if ext == taskExtMarkdown {
+				markdown[uuid] = true
+			}
 			if queued[uuid] {
+				if !markdown[uuid] {
+					// the first YAML copy wins; saving it removes the others
+					continue
+				}
 				return nil, fmt.Errorf(
 					"multiple files for task %s; resolve before continuing",
 					uuid,
