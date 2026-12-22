@@ -58,7 +58,7 @@ type Task struct {
 	// (context etc)
 	filtered bool `json:"-"`
 
-	// Markdown front matter can contain keys that a rewrite would discard.
+	// set if rewriting the file would discard unknown front matter keys
 	writeErr error
 }
 
@@ -312,8 +312,8 @@ func (t *Task) Modify(query Query) {
 }
 
 // SaveToDisk writes the task to the directory of its status, or removes it
-// if deleted, replacing the single stored copy wherever it was. A task stored
-// in more than one file is refused: the copies may hold diverging edits.
+// if deleted, and removes any other YAML copies. Several copies including a
+// Markdown one are refused: they may hold diverging edits.
 func (t *Task) SaveToDisk(repoPath string) error {
 	return t.save(repoPath, false)
 }
@@ -338,7 +338,7 @@ func (t *Task) save(repoPath string, replaceCopies bool) error {
 		return fmt.Errorf("failed to locate task %s: %w", t, err)
 	}
 
-	if len(files) > 1 && !replaceCopies {
+	if len(files) > 1 && hasMarkdown(files) && !replaceCopies {
 		paths := make([]string, len(files))
 		for i, f := range files {
 			paths[i] = filepath.Join(f.status, t.UUID+f.ext)

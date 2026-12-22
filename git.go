@@ -132,6 +132,7 @@ func stagePaths(repo string, paths []string) error {
 
 // Check for duplicate paths even after a clean merge or fast-forward. Git
 // doesn't know that different statuses and extensions can name one task.
+// Duplicates that are all YAML are allowed: saving the task removes them.
 func checkSyncTasks(repo, format string) error {
 	out, err := gitOutput(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
 		"--", "*"+taskExtMarkdown, "*"+taskExtYAML)
@@ -146,9 +147,13 @@ func checkSyncTasks(repo, format string) error {
 		if !ok {
 			continue
 		}
-		if previous := seen[uuid]; previous != "" {
-			return fmt.Errorf("multiple files for task %s: %s and %s; resolve duplicates or uncommitted changes before syncing",
-				uuid, previous, p)
+		if previous := seen[uuid]; previous != "" &&
+			(path.Ext(previous) == taskExtMarkdown || path.Ext(p) == taskExtMarkdown) {
+			return fmt.Errorf(
+				"multiple files for task %s: %s and %s; "+
+					"resolve duplicates or uncommitted changes before syncing",
+				uuid, previous, p,
+			)
 		}
 		seen[uuid] = p
 		if warnOnMarkdown && path.Ext(p) == taskExtMarkdown {

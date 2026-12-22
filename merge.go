@@ -46,7 +46,9 @@ func taskPathUUID(p string) (string, bool) {
 // Only path changes can hide a status or format conflict from Git. Leave
 // clean content merges alone, including edits by older YAML clients.
 func changedTaskPaths(repoPath, from, to string) (map[string]bool, error) {
-	out, err := gitOutput(repoPath, "diff", "--name-only", "--no-renames", "--diff-filter=AD", "-z", from, to)
+	out, err := gitOutput(
+		repoPath, "diff", "--name-only", "--no-renames", "--diff-filter=AD", "-z", from, to,
+	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to diff %s..%s: %w", from, to, err)
 	}
@@ -125,7 +127,7 @@ func ResolveConflicts(repoPath string) error {
 
 	if len(uuids) != 0 {
 		// Include removed index entries as well as newly written files.
-		files, err := gitOutput(repoPath, "ls-files", "-z", "--cached", "--others", "--deduplicate")
+		files, err := gitOutput(repoPath, "ls-files", "-z", "--cached", "--others")
 		if err != nil {
 			return err
 		}
@@ -212,19 +214,21 @@ func removeTaskFiles(repoPath, uuid string) error {
 	return nil
 }
 
-// taskAtRev reads a single task at rev, or nil if absent. A revision with
-// multiple copies is ambiguous; don't guess which edits to keep.
+// taskAtRev reads a single task at rev, or nil if absent. Of several YAML
+// copies it reads the one LoadTaskSet shows. Several copies are refused if any
+// is Markdown or if strictYAML is set, as converting would drop the others.
 func taskAtRev(repoPath, rev, uuid string, strictYAML bool) (*Task, error) {
-	args := []string{"ls-tree", "--name-only", "-z", rev, "--"}
+	var candidates []string
 
 	for _, status := range ALL_STATUSES {
 		for _, ext := range taskExtensions {
-			args = append(args, status+"/"+uuid+ext)
+			candidates = append(candidates, status+"/"+uuid+ext)
 		}
 	}
 
 	// ls-tree prints nothing for a missing path, where show would fail and
 	// leave no way to tell absence from a real error.
+	args := append([]string{"ls-tree", "--name-only", "-z", rev, "--"}, candidates...)
 	out, err := gitOutput(repoPath, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list task %s at %s: %w", uuid, rev, err)
@@ -234,11 +238,20 @@ func taskAtRev(repoPath, rev, uuid string, strictYAML bool) (*Task, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	if len(paths) > 1 {
-		return nil, fmt.Errorf("multiple files for task %s at %s: %s", uuid, rev, strings.Join(paths, ", "))
+	hasMD := slices.ContainsFunc(
+		paths,
+		func(p string) bool { return path.Ext(p) == taskExtMarkdown },
+	)
+	if len(paths) > 1 && (strictYAML || hasMD) {
+		return nil, fmt.Errorf(
+			"multiple files for task %s at %s: %s", uuid, rev, strings.Join(paths, ", "),
+		)
 	}
 
-	p := paths[0]
+	// ls-tree sorts by name, candidates are in status order
+	p := candidates[slices.IndexFunc(candidates, func(c string) bool {
+		return slices.Contains(paths, c)
+	})]
 	data, err := gitOutput(repoPath, "show", rev+":"+p)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read %s at %s: %w", p, rev, err)

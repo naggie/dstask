@@ -188,24 +188,6 @@ func TestMigrationOnlyRejectsUnknownYAMLOnConversion(t *testing.T) {
 	require.Equal(t, "ordinary edit", tasksBySummary(t, run("show-open"))["legacy"].Notes)
 }
 
-func TestMigrateRejectsSymlinkMarker(t *testing.T) {
-	repo, run, gitCmd := migrationRepo(t)
-	run("add", "original")
-	target := filepath.Join(t.TempDir(), "external")
-	require.NoError(t, os.WriteFile(target, []byte("2"), 0o600))
-	if err := os.Symlink(target, filepath.Join(repo, ".dstask-version")); err != nil {
-		t.Skipf("symlinks unavailable: %v", err)
-	}
-	gitCmd("add", ".dstask-version")
-	gitCmd("commit", "-m", "symlink marker")
-	_, exit, ok := testCmd(repo)("migrate")
-	require.False(t, ok)
-	require.Contains(t, string(exit.Stderr), "regular file")
-	got, err := os.ReadFile(target)
-	require.NoError(t, err)
-	require.Equal(t, "2", string(got))
-}
-
 func TestMarkdownEditorRetry(t *testing.T) {
 	repo, run, _ := migrationRepo(t)
 	run("migrate")

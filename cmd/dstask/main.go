@@ -61,16 +61,6 @@ func main() {
 		exitFail(err.Error())
 	}
 
-	if query.Cmd == dstask.CMD_MIGRATE {
-		if len(os.Args) != 2 {
-			exitFail("usage: dstask migrate")
-		}
-		if err := dstask.CommandMigrate(conf.Repo); err != nil {
-			exitFail("%v", err)
-		}
-		return
-	}
-
 	// Load state for getting and setting ctx
 	state, err := dstask.LoadState(conf.StateFile)
 	if err != nil {
@@ -171,6 +161,14 @@ func main() {
 	case dstask.CMD_SYNC:
 		if err := dstask.CommandSync(conf.Repo); err != nil {
 			exitFail(err.Error())
+		}
+
+	case dstask.CMD_MIGRATE:
+		if len(os.Args) != 2 {
+			exitFail("usage: dstask migrate")
+		}
+		if err := dstask.CommandMigrate(conf.Repo); err != nil {
+			exitFail("%v", err)
 		}
 
 	case dstask.CMD_GIT:

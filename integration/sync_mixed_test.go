@@ -340,6 +340,48 @@ func TestSyncRefusesCopiesCommittedByOlderClient(t *testing.T) {
 	require.Equal(t, files, trackedTaskFiles(t, repoB))
 }
 
+// Repositories that never opted in must keep working with duplicates left
+// behind by older versions. Only migration refuses them.
+func TestYAMLDuplicatesKeepWorking(t *testing.T) {
+	repoA, repoB, a, b := syncedPair(t, "dup")
+	name := path.Base(trackedTaskFiles(t, repoA)[0])
+	require.NoError(t, os.MkdirAll(path.Join(repoA, "paused"), 0o700))
+	require.NoError(t, os.WriteFile(path.Join(repoA, "paused", name),
+		[]byte("summary: stale\npriority: P2\n"), 0o600))
+	git(t, "-C", repoA, "add", ".")
+	git(t, "-C", repoA, "commit", "-qm", "duplicate")
+
+	run(t, a, "add", "new")
+	run(t, a, "sync")
+	run(t, b, "sync")
+	for _, p := range []program{a, b} {
+		open := tasksBySummary(t, run(t, p, "show-open"))
+		require.Len(t, open, 2)
+		require.Contains(t, open, "dup")
+	}
+	require.Len(t, trackedTaskFiles(t, repoB), 3)
+
+	_, exit, ok := a("migrate")
+	require.False(t, ok)
+	require.Contains(t, string(exit.Stderr), "duplicate task files")
+
+	// each side removes the stale copy when it saves its edit
+	runOn(t, a, "dup", "modify", "P1")
+	runOn(t, b, "dup", "note", "from B")
+	run(t, a, "sync")
+	run(t, b, "sync")
+	run(t, a, "sync")
+	for _, repo := range []string{repoA, repoB} {
+		require.Len(t, trackedTaskFiles(t, repo), 2)
+		task := tasksBySummary(t, run(t, testCmd(repo), "show-open"))["dup"]
+		require.Equal(t, "P1", task.Priority)
+		require.Equal(t, "from B", task.Notes)
+	}
+
+	run(t, a, "migrate")
+	assertAllMarkdown(t, repoA, 2)
+}
+
 func TestSyncLeavesUnrelatedEditsUnstaged(t *testing.T) {
 	repo, _, a, b := syncedPair(t, "shared", "local")
 	runOn(t, a, "shared", "modify", "P1")

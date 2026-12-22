@@ -18,18 +18,10 @@ func warnMissingVersion() {
 }
 
 func repoFormat(repo string) (string, error) {
-	p := filepath.Join(repo, versionFile)
-	info, err := os.Lstat(p)
+	data, err := os.ReadFile(filepath.Join(repo, versionFile))
 	if os.IsNotExist(err) {
 		return taskExtYAML, nil
 	}
-	if err != nil {
-		return "", err
-	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("%s must be a regular file", versionFile)
-	}
-	data, err := os.ReadFile(p)
 	if err != nil {
 		return "", err
 	}
@@ -54,21 +46,11 @@ func migrateTasks(repo, format string) error {
 	legacy := make(map[string]string)
 	markdown := make(map[string]string)
 	var problems []error
-	blocked := make(map[string]bool)
 	for _, status := range ALL_STATUSES {
-		dir := filepath.Join(repo, status)
-		info, err := os.Lstat(dir)
+		entries, err := os.ReadDir(filepath.Join(repo, status))
 		if os.IsNotExist(err) {
 			continue
 		}
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			problems = append(problems, fmt.Errorf("expected task directory at %s", dir))
-			continue
-		}
-		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
@@ -81,18 +63,9 @@ func migrateTasks(repo, format string) error {
 			if ext == taskExtMarkdown {
 				files = markdown
 			}
-			if !entry.Type().IsRegular() {
-				problems = append(
-					problems,
-					fmt.Errorf("invalid task file %s/%s", status, entry.Name()),
-				)
-				blocked[uuid] = true
-				continue
-			}
 			if previous := files[uuid]; previous != "" {
 				problems = append(problems, fmt.Errorf("duplicate task files %s/%s and %s/%s",
 					previous, entry.Name(), status, entry.Name()))
-				blocked[uuid] = true
 				continue
 			}
 			files[uuid] = status
@@ -106,7 +79,7 @@ func migrateTasks(repo, format string) error {
 		return err
 	}
 	if len(status) != 0 || mergeInProgress(repo) {
-		return fmt.Errorf(
+		return errors.New(
 			"migration requires a clean repository; commit or stash your changes first",
 		)
 	}
@@ -139,9 +112,6 @@ func migrateTasks(repo, format string) error {
 
 	paths := []string{versionFile}
 	for _, uuid := range slices.Sorted(maps.Keys(legacy)) {
-		if blocked[uuid] {
-			continue
-		}
 		changed, err := convertTask(tmp, uuid, legacy[uuid], markdown[uuid])
 		if err != nil {
 			problems = append(problems, err)

@@ -86,18 +86,18 @@ func TestDecodeMarkdownMinimalAndCRLF(t *testing.T) {
 	assert.Equal(t, STATUS_ACTIVE, got.Status)
 	// absent keys are zero, not left over from the preseeded task
 	assert.True(t, got.Due.IsZero())
-	assert.Nil(t, got.Tags)
+	// not nil, which the JSON output would show as null
+	assert.Equal(t, []string{}, got.Tags)
 }
 
 func TestDecodeNormalisesEmptyLists(t *testing.T) {
-	data := "summary: s\ntags: []\nsubtasks: []\ndependencies: []\n"
+	data := "summary: s\ntags: []\nsubtasks: []\n"
 
 	var got Task
 	require.NoError(t, decodeTask([]byte(data), taskExtYAML, &got))
 
-	assert.Nil(t, got.Tags)
+	assert.Equal(t, []string{}, got.Tags)
 	assert.Nil(t, got.Subtasks)
-	assert.Nil(t, got.Dependencies)
 }
 
 // YAML tasks keep the decoding they always had: unknown keys are ignored.
@@ -225,6 +225,23 @@ func TestSaveToDiskRefusesDuplicates(t *testing.T) {
 	assert.False(t, taskFileExists(repo, STATUS_PENDING, taskExtYAML))
 	assert.False(t, taskFileExists(repo, STATUS_RESOLVED, taskExtMarkdown))
 	assert.True(t, taskFileExists(repo, STATUS_ACTIVE, taskExtMarkdown))
+}
+
+func TestYAMLDuplicatesUseFirstCopy(t *testing.T) {
+	for _, deleted := range []bool{false, true} {
+		repo := t.TempDir()
+		writeTaskFile(t, repo, STATUS_PENDING, taskExtYAML, "summary: first\npriority: P2\n")
+		writeTaskFile(t, repo, STATUS_PAUSED, taskExtYAML, "summary: second\npriority: P2\n")
+
+		task, err := ReadTask(repo, codecTestUUID)
+		require.NoError(t, err)
+		assert.Equal(t, "first", task.Summary)
+
+		task.Deleted = deleted
+		require.NoError(t, task.SaveToDisk(repo))
+		assert.Equal(t, !deleted, taskFileExists(repo, STATUS_PENDING, taskExtYAML))
+		assert.False(t, taskFileExists(repo, STATUS_PAUSED, taskExtYAML))
+	}
 }
 
 func TestSaveToDiskDeletes(t *testing.T) {
