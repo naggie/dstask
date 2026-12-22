@@ -163,6 +163,14 @@ func main() {
 			exitFail(err.Error())
 		}
 
+	case dstask.CMD_MIGRATE:
+		if len(os.Args) != 2 {
+			exitFail("usage: dstask migrate")
+		}
+		if err := dstask.CommandMigrate(conf.Repo); err != nil {
+			exitFail("%v", err)
+		}
+
 	case dstask.CMD_GIT:
 		if err := dstask.RunGitCmd(conf.Repo, os.Args[2:]...); err != nil {
 			exitFail(err.Error())

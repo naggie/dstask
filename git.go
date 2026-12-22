@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strings"
 )
 
 // RunGitCmd shells out to git in the context of the dstask repo.
@@ -102,27 +103,113 @@ func EnsureRepoExists(repoPath string) error {
 	return nil
 }
 
-// Sync performs a git pull, and then a git push. Conflicting task changes are
-// merged automatically. If that fails, the merge is aborted and the user will
-// need to resolve the conflict manually.
+func mergeInProgress(repo string) bool {
+	_, err := gitOutput(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+	return err == nil
+}
+
+// Stage generated task files verbatim: CRLF in a Markdown note is data.
+// Stream exact paths so large migrations don't exceed the argument limit.
+func stagePaths(repo string, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	cmd := exec.Command(
+		"git",
+		"-C",
+		repo,
+		"-c",
+		"core.autocrlf=false",
+		"add",
+		"-f",
+		"--pathspec-from-file=-",
+		"--pathspec-file-nul",
+	)
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00"))
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+// Check for duplicate paths even after a clean merge or fast-forward. Git
+// doesn't know that different statuses and extensions can name one task.
+// Duplicates that are all YAML are allowed: saving the task removes them.
+func checkSyncTasks(repo, format string) error {
+	out, err := gitOutput(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+		"--", "*"+taskExtMarkdown, "*"+taskExtYAML)
+	if err != nil {
+		return err
+	}
+
+	seen := make(map[string]string)
+	warnOnMarkdown := format == taskExtYAML
+	for _, p := range splitPaths(out) {
+		uuid, ok := taskPathUUID(p)
+		if !ok {
+			continue
+		}
+		if previous := seen[uuid]; previous != "" &&
+			(path.Ext(previous) == taskExtMarkdown || path.Ext(p) == taskExtMarkdown) {
+			return fmt.Errorf(
+				"multiple files for task %s: %s and %s; "+
+					"resolve duplicates or uncommitted changes before syncing",
+				uuid, previous, p,
+			)
+		}
+		seen[uuid] = p
+		if warnOnMarkdown && path.Ext(p) == taskExtMarkdown {
+			warnMissingVersion()
+			warnOnMarkdown = false
+		}
+	}
+
+	return nil
+}
+
+// Sync pulls, converts incoming YAML in opted-in repositories, then pushes.
 func Sync(repoPath string) error {
-	if err := RunGitCmd(repoPath, "pull", "--ff", "--no-rebase", "--no-edit", "--commit"); err != nil {
-		// no merge in progress means the pull failed for another reason
-		_, mergeErr := gitOutput(repoPath, "rev-parse", "-q", "--verify", "MERGE_HEAD")
-		if mergeErr != nil {
-			return err
+	if _, err := repoFormat(repoPath); err != nil {
+		return err
+	}
+
+	if mergeInProgress(repoPath) {
+		return errors.New("finish the existing merge before sync")
+	}
+
+	// Match by UUID, not Git's content similarity across tasks and formats.
+	pullErr := RunGitCmd(
+		repoPath, "pull", "--ff", "--no-rebase", "--no-commit", "-X", "no-renames",
+	)
+
+	merging := mergeInProgress(repoPath)
+	if !merging {
+		if pullErr != nil {
+			return pullErr
+		}
+	} else if err := ResolveConflicts(repoPath); err != nil {
+		if abortErr := RunGitCmd(repoPath, "merge", "--abort"); abortErr != nil {
+			return fmt.Errorf("failed to abort merge after %w: %w", err, abortErr)
 		}
 
-		if err := ResolveConflicts(repoPath); err != nil {
-			if abortErr := RunGitCmd(repoPath, "merge", "--abort"); abortErr != nil {
-				return fmt.Errorf("failed to abort merge after %w: %w", err, abortErr)
-			}
+		return fmt.Errorf(
+			"could not merge automatically, merge aborted. "+
+				"Resolve manually with dstask git pull: %w",
+			err,
+		)
+	}
 
-			return fmt.Errorf(
-				"could not merge automatically, merge aborted. "+
-					"Resolve manually with dstask git pull: %w",
-				err,
-			)
+	// The pull may have brought in a migration from another device.
+	format, err := repoFormat(repoPath)
+	if err != nil {
+		return err
+	}
+	if format == taskExtMarkdown {
+		if err := migrateTasks(repoPath, format); err != nil {
+			return err
+		}
+	} else if !merging {
+		// ResolveConflicts already checked the merged tree before committing.
+		if err := checkSyncTasks(repoPath, format); err != nil {
+			return err
 		}
 	}
 

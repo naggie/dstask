@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"time"
 
-	yaml "gopkg.in/yaml.v2"
 	"mvdan.cc/xurls/v2"
 )
 
@@ -198,28 +197,36 @@ func CommandEdit(conf Config, ctx, query Query) error {
 		if err != nil {
 			return err
 		}
-		data, err := yaml.Marshal(&task)
+		// refuse before the editor opens, not when saving what was typed
+		if task.writeErr != nil {
+			return task.writeErr
+		}
+		// edit in the format the task is stored in
+		ext, err := taskFormat(conf.Repo, task.UUID)
+		if err != nil {
+			return err
+		}
+
+		data, err := encodeTask(task, ext)
 		if err != nil {
 			// TODO present error to user, specific error message is important
 			return fmt.Errorf("failed to marshal task %s", task)
 		}
 
+		filename := MakeTempFilename(task.ID, task.Summary, ext[1:])
 		for {
-			edited, err := EditBytes(data, MakeTempFilename(task.ID, task.Summary, "yml"))
+			data, err = EditBytes(data, filename)
 			if err != nil {
 				return err
 			}
 
-			err = yaml.Unmarshal(edited, &task)
-			if err == nil {
-				break
-			} else {
-				// edit is a special case that won't be used as part of an API;
-				// declining to retry aborts the command with ErrAborted.
+			if err := decodeTask(data, ext, &task); err != nil {
 				if confirmErr := Confirm("Failed to unmarshal %s\nTry again?", err); confirmErr != nil {
 					return confirmErr
 				}
+				continue
 			}
+			break
 		}
 
 		if err := ts.UpdateTask(task); err != nil {
@@ -431,6 +438,9 @@ func CommandNote(conf Config, ctx, query Query) error {
 				return err
 			}
 		} else if StdoutIsTTY() {
+			if task.writeErr != nil {
+				return task.writeErr
+			}
 			edited, err := EditBytes(
 				[]byte(task.Notes),
 				MakeTempFilename(task.ID, task.Summary, "md"),
