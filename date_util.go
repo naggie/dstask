@@ -40,14 +40,22 @@ func parseDuePeriod(dueStr string, now time.Time) (start, end time.Time, ok bool
 	return start, end, false
 }
 
+func daysIn(year int, month time.Month) int {
+	// day 0 of the next month is the last day of this one
+	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
+}
+
 // parseShortDate parses MM-DD and DD dates, taking the missing parts from now.
+// Days that the month does not have are rejected rather than rolled over.
 func parseShortDate(dateStr string, now time.Time) (time.Time, bool) {
 	year, month, _ := now.Date()
 
-	if t, err := time.ParseInLocation("01-02", dateStr, time.Local); err == nil {
+	t, err := time.ParseInLocation("01-02", dateStr, time.Local)
+	if err == nil && t.Day() <= daysIn(year, t.Month()) {
 		return t.AddDate(year, 0, 0), true
 	}
-	if t, err := time.ParseInLocation("2", dateStr, time.Local); err == nil {
+	t, err = time.ParseInLocation("2", dateStr, time.Local)
+	if err == nil && t.Day() <= daysIn(year, month) {
 		return t.AddDate(year, int(month)-1, 0), true
 	}
 

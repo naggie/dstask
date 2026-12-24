@@ -89,3 +89,32 @@ func TestParseStrToDateWeekdaySelector(t *testing.T) {
 		assert.Equal(t, tc.weekday, due.Weekday(), tc.dateStr)
 	}
 }
+
+func TestParseShortDate(t *testing.T) {
+	date := func(year int, month time.Month, day int) time.Time {
+		return time.Date(year, month, day, 0, 0, 0, 0, time.Local)
+	}
+
+	tests := []struct {
+		now     time.Time
+		dateStr string
+		want    time.Time // zero if the date does not exist
+	}{
+		{date(2026, 12, 24), "12-31", date(2026, 12, 31)},
+		{date(2026, 12, 24), "31", date(2026, 12, 31)},
+		{date(2026, 12, 24), "02-28", date(2026, 2, 28)},
+		{date(2028, 1, 10), "02-29", date(2028, 2, 29)},
+		{date(2028, 2, 10), "29", date(2028, 2, 29)},
+		{date(2026, 12, 24), "02-29", time.Time{}},
+		{date(2028, 1, 10), "02-30", time.Time{}},
+		{date(2026, 12, 24), "04-31", time.Time{}},
+		{date(2026, 11, 10), "31", time.Time{}},
+		{date(2027, 2, 10), "29", time.Time{}},
+	}
+
+	for _, tc := range tests {
+		due, ok := parseShortDate(tc.dateStr, tc.now)
+		assert.Equal(t, !tc.want.IsZero(), ok, "%s on %s", tc.dateStr, tc.now)
+		assert.Equal(t, tc.want, due, "%s on %s", tc.dateStr, tc.now)
+	}
+}
