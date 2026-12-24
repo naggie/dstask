@@ -40,6 +40,20 @@ func parseDuePeriod(dueStr string, now time.Time) (start, end time.Time, ok bool
 	return start, end, false
 }
 
+// parseShortDate parses MM-DD and DD dates, taking the missing parts from now.
+func parseShortDate(dateStr string, now time.Time) (time.Time, bool) {
+	year, month, _ := now.Date()
+
+	if t, err := time.ParseInLocation("01-02", dateStr, time.Local); err == nil {
+		return t.AddDate(year, 0, 0), true
+	}
+	if t, err := time.ParseInLocation("2", dateStr, time.Local); err == nil {
+		return t.AddDate(year, int(month)-1, 0), true
+	}
+
+	return time.Time{}, false
+}
+
 func weekDayStrToTime(dateStr string, selector string) (due time.Time) {
 	weekdays := map[string]time.Weekday{
 		"sun":       time.Sunday,
@@ -113,13 +127,7 @@ func ParseStrToDate(dateStr string) (time.Time, error) {
 	if t, err := time.ParseInLocation("2006-01-02", dateStr, time.Local); err == nil {
 		return t, nil
 	}
-	if t, err := time.ParseInLocation("01-02", dateStr, time.Local); err == nil {
-		t = t.AddDate(time.Now().Year(), 0, 0)
-		return t, nil
-	}
-	if t, err := time.ParseInLocation("2", dateStr, time.Local); err == nil {
-		year, month, _ := time.Now().Date()
-		t = t.AddDate(year, int(month)-1, 0)
+	if t, ok := parseShortDate(dateStr, now); ok {
 		return t, nil
 	}
 
