@@ -106,24 +106,34 @@ func EnsureRepoExists(repoPath string) error {
 // merged automatically. If that fails, the merge is aborted and the user will
 // need to resolve the conflict manually.
 func Sync(repoPath string) error {
-	if err := RunGitCmd(repoPath, "pull", "--ff", "--no-rebase", "--no-edit", "--commit"); err != nil {
-		// no merge in progress means the pull failed for another reason
-		_, mergeErr := gitOutput(repoPath, "rev-parse", "-q", "--verify", "MERGE_HEAD")
-		if mergeErr != nil {
-			return err
+	// Task files are small and similar, so rename detection can take a removed
+	// and an added task for one renamed file and mix them up. Without it, tasks
+	// moved to another status are matched by UUID before the merge is committed.
+	// The default strategy ignores no-renames in older versions of git.
+	pullErr := RunGitCmd(
+		repoPath, "pull", "--ff", "--no-rebase", "--no-edit", "--no-commit",
+		"-s", "recursive", "-X", "no-renames",
+	)
+
+	// no merge in progress means a fast-forward, or that the pull failed
+	if _, err := gitOutput(repoPath, "rev-parse", "-q", "--verify", "MERGE_HEAD"); err != nil {
+		if pullErr != nil {
+			return pullErr
 		}
 
-		if err := ResolveConflicts(repoPath); err != nil {
-			if abortErr := RunGitCmd(repoPath, "merge", "--abort"); abortErr != nil {
-				return fmt.Errorf("failed to abort merge after %w: %w", err, abortErr)
-			}
+		return RunGitCmd(repoPath, "push")
+	}
 
-			return fmt.Errorf(
-				"could not merge automatically, merge aborted. "+
-					"Resolve manually with dstask git pull: %w",
-				err,
-			)
+	if err := ResolveConflicts(repoPath); err != nil {
+		if abortErr := RunGitCmd(repoPath, "merge", "--abort"); abortErr != nil {
+			return fmt.Errorf("failed to abort merge after %w: %w", err, abortErr)
 		}
+
+		return fmt.Errorf(
+			"could not merge automatically, merge aborted. "+
+				"Resolve manually with dstask git pull: %w",
+			err,
+		)
 	}
 
 	return RunGitCmd(repoPath, "push")
