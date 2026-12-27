@@ -100,11 +100,11 @@ func decodeTaskData(data []byte, ext string, t *Task, strict bool) error {
 				Task     `yaml:",inline"`
 				LegacyID int `yaml:"id"`
 			}{Task: doc}
-			if err := decodeMetadata(data, &legacy, true, true); err != nil {
+			if err := decodeMetadata(data, &legacy, true); err != nil {
 				return err
 			}
 			doc = legacy.Task
-		} else if err := decodeMetadata(data, &doc, false, true); err != nil {
+		} else if err := yaml.Unmarshal(data, &doc); err != nil {
 			return err
 		}
 		*t = doc
@@ -115,7 +115,7 @@ func decodeTaskData(data []byte, ext string, t *Task, strict bool) error {
 		}
 
 		var fm frontMatter
-		if err := decodeMetadata(meta, &fm, strict, false); err != nil {
+		if err := decodeMetadata(meta, &fm, strict); err != nil {
 			return fmt.Errorf("invalid front matter: %w", err)
 		}
 
@@ -151,7 +151,9 @@ func decodeTaskData(data []byte, ext string, t *Task, strict bool) error {
 	return nil
 }
 
-func decodeMetadata(data []byte, v interface{}, strict, single bool) error {
+// decodeMetadata rejects empty and multiple documents, which yaml.Unmarshal
+// accepts. Converting or rewriting those could lose data.
+func decodeMetadata(data []byte, v interface{}, strict bool) error {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.SetStrict(strict)
 
@@ -166,11 +168,9 @@ func decodeMetadata(data []byte, v interface{}, strict, single bool) error {
 		return err
 	}
 
-	if single {
-		var extra interface{}
-		if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-			return errors.New("multiple documents")
-		}
+	var extra interface{}
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		return errors.New("multiple documents")
 	}
 
 	return nil

@@ -108,6 +108,18 @@ func TestDecodeYAMLIgnoresUnknownKeys(t *testing.T) {
 	assert.Equal(t, 0, got.ID)
 }
 
+// Older versions list these files, so they must stay visible.
+func TestDecodeYAMLAcceptsEmptyAndMultipleDocuments(t *testing.T) {
+	for data, summary := range map[string]string{
+		"":                                  "",
+		"summary: one\n---\nsummary: two\n": "one",
+	} {
+		var got Task
+		require.NoError(t, decodeTask([]byte(data), taskExtYAML, &got), "%q", data)
+		assert.Equal(t, summary, got.Summary)
+	}
+}
+
 func TestDecodeRejectsInvalidDocuments(t *testing.T) {
 	for _, c := range []struct{ ext, data string }{
 		{taskExtYAML, ""},
@@ -125,7 +137,7 @@ func TestDecodeRejectsInvalidDocuments(t *testing.T) {
 		{".txt", "summary: s\n"},
 	} {
 		var got Task
-		assert.Error(t, decodeTask([]byte(c.data), c.ext, &got), "%s %q", c.ext, c.data)
+		assert.Error(t, decodeTaskData([]byte(c.data), c.ext, &got, true), "%s %q", c.ext, c.data)
 	}
 }
 

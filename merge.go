@@ -45,9 +45,9 @@ func taskPathUUID(p string) (string, bool) {
 
 // Only path changes can hide a status or format conflict from Git. Leave
 // clean content merges alone, including edits by older YAML clients.
-func changedTaskPaths(repoPath, from, to string) (map[string]bool, error) {
+func changedTaskPaths(repoPath, filter, from, to string) (map[string]bool, error) {
 	out, err := gitOutput(
-		repoPath, "diff", "--name-only", "--no-renames", "--diff-filter=AD", "-z", from, to,
+		repoPath, "diff", "--name-only", "--no-renames", "--diff-filter="+filter, "-z", from, to,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to diff %s..%s: %w", from, to, err)
@@ -73,19 +73,26 @@ func ResolveConflicts(repoPath string) error {
 
 	base := strings.TrimSpace(string(baseOut))
 
-	ours, err := changedTaskPaths(repoPath, base, "HEAD")
+	ours, err := changedTaskPaths(repoPath, "AD", base, "HEAD")
 	if err != nil {
 		return err
 	}
 
-	theirs, err := changedTaskPaths(repoPath, base, "MERGE_HEAD")
+	theirs, err := changedTaskPaths(repoPath, "AD", base, "MERGE_HEAD")
+	if err != nil {
+		return err
+	}
+
+	// Skip tasks both sides changed identically, such as by migrating
+	// separately: merging each one is slow and there may be thousands.
+	differ, err := changedTaskPaths(repoPath, "ADMT", "HEAD", "MERGE_HEAD")
 	if err != nil {
 		return err
 	}
 
 	uuids := make(map[string]bool)
 	for uuid := range ours {
-		if theirs[uuid] {
+		if theirs[uuid] && differ[uuid] {
 			uuids[uuid] = true
 		}
 	}

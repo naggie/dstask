@@ -93,17 +93,20 @@ func TestSyncFreshRepository(t *testing.T) {
 }
 
 func TestSyncIndependentMigrations(t *testing.T) {
-	repoA, repoB, a, b := syncedPair(t, "shared")
+	repoA, repoB, a, b := syncedPair(t, "shared", "untouched")
 	runOn(t, a, "shared", "modify", "P1")
 	runOn(t, b, "shared", "note", "from B")
 	run(t, a, "migrate")
 	run(t, b, "migrate")
 	run(t, a, "sync")
-	run(t, b, "sync")
+	out := string(run(t, b, "sync"))
+	require.Contains(t, out, "Merged changes to task: shared")
+	// merging tasks one by one is too slow for those that are identical
+	require.NotContains(t, out, "Merged changes to task: untouched")
 	run(t, a, "sync")
 
 	for _, repo := range []string{repoA, repoB} {
-		assertAllMarkdown(t, repo, 1)
+		assertAllMarkdown(t, repo, 2)
 		task := tasksBySummary(t, run(t, testCmd(repo), "show-open"))["shared"]
 		require.Equal(t, "P1", task.Priority)
 		require.Equal(t, "from B", task.Notes)

@@ -37,7 +37,11 @@ func CommandMigrate(repo string) error {
 	if err != nil {
 		return err
 	}
-	return migrateTasks(repo, format)
+	if err := migrateTasks(repo, format); err != nil {
+		return err
+	}
+	fmt.Println("Tasks are stored as Markdown. Run dstask sync to update the remote.")
+	return nil
 }
 
 // Only an explicit migration may switch a YAML repository to Markdown.
@@ -140,7 +144,11 @@ func migrateTasks(repo, format string) error {
 		"--no-overwrite-ignore",
 		strings.TrimSpace(string(commit)),
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Converted %d YAML task(s) to Markdown\n", len(legacy))
+	return nil
 }
 
 func commitMigration(repo string, paths []string) error {
