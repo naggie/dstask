@@ -210,3 +210,78 @@ func TestSyncAbortsMergeOnNonTaskConflict(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, repoB, string(readme))
 }
+
+// syncPair returns the commands of two repos with the given tasks and a shared
+// remote.
+func syncPair(t *testing.T, summaries ...string) (
+	a, b func(args ...string) ([]byte, *exec.ExitError, bool),
+) {
+	t.Helper()
+
+	repoA, cleanupA := makeDstaskRepo(t)
+	t.Cleanup(cleanupA)
+
+	remote, repoB := t.TempDir(), t.TempDir()
+	a, b = testCmd(repoA), testCmd(repoB)
+
+	for _, summary := range summaries {
+		run(t, a, "add", summary)
+	}
+
+	git(t, "init", "-q", "--bare", remote)
+	git(t, "-C", repoA, "remote", "add", "origin", remote)
+	git(t, "-C", repoA, "push", "-q", "-u", "origin", "HEAD")
+	git(t, "clone", "-q", remote, repoB)
+
+	return a, b
+}
+
+func run(
+	t *testing.T, program func(args ...string) ([]byte, *exec.ExitError, bool), args ...string,
+) []byte {
+	t.Helper()
+
+	output, exiterr, success := program(args...)
+	assertProgramResult(t, output, exiterr, success)
+
+	return output
+}
+
+func TestSyncDoesNotMixUpRemovedAndAddedTasks(t *testing.T) {
+	a, b := syncPair(t, "buy milk")
+
+	run(t, a, "remove", openTaskID(t, a, "buy milk"))
+	run(t, a, "add", "call mom")
+	run(t, b, "modify", openTaskID(t, b, "buy milk"), "P1")
+
+	run(t, b, "sync")
+	run(t, a, "sync")
+
+	open := tasksBySummary(t, run(t, a, "show-open"))
+	require.Len(t, open, 2)
+	assert.Equal(t, "P1", open["buy milk"].Priority)
+	assert.Equal(t, "P2", open["call mom"].Priority)
+	assert.Empty(t, open["call mom"].Notes)
+}
+
+func TestSyncKeepsOneCopyOfTaskMovedOnBothSides(t *testing.T) {
+	a, b := syncPair(t, "pay rent")
+
+	noteA := strings.Repeat("from A ", 100)
+	noteB := strings.Repeat("from B ", 100)
+
+	run(t, a, "note", openTaskID(t, a, "pay rent"), noteA)
+	run(t, a, "start", openTaskID(t, a, "pay rent"))
+	run(t, b, "note", openTaskID(t, b, "pay rent"), noteB)
+	run(t, b, "done", openTaskID(t, b, "pay rent"))
+
+	run(t, b, "sync")
+	run(t, a, "sync")
+
+	assert.Empty(t, unmarshalTaskArray(t, run(t, a, "show-open")))
+
+	resolved := tasksBySummary(t, run(t, a, "show-resolved"))
+	require.Contains(t, resolved, "pay rent")
+	assert.Contains(t, resolved["pay rent"].Notes, strings.TrimSpace(noteA))
+	assert.Contains(t, resolved["pay rent"].Notes, strings.TrimSpace(noteB))
+}

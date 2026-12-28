@@ -23,19 +23,23 @@ func gitOutput(repoPath string, args ...string) ([]byte, error) {
 	return cmd.Output()
 }
 
-// ResolveConflicts finishes a merge left by a failed git pull. Each task
-// with a conflicted file is merged field by field from the merge base, HEAD
-// and MERGE_HEAD, then the merge is committed. Anything it cannot handle is
-// returned as an error with the merge still in progress.
+// ResolveConflicts finishes a merge left uncommitted by git pull. Each task
+// with a conflicted file, or that the merge left in several statuses, is
+// merged field by field from the merge base, HEAD and MERGE_HEAD, then the
+// merge is committed. Anything it cannot handle is returned as an error with
+// the merge still in progress.
 func ResolveConflicts(repoPath string) error {
-	out, err := gitOutput(repoPath, "diff", "--name-only", "--diff-filter=U", "-z")
+	conflicted, err := gitPaths(repoPath, "diff", "--name-only", "--diff-filter=U", "-z")
 	if err != nil {
 		return fmt.Errorf("failed to list conflicted files: %w", err)
 	}
 
-	var uuids []string
+	uuids, err := splitTasks(repoPath)
+	if err != nil {
+		return err
+	}
 
-	for _, p := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
+	for _, p := range conflicted {
 		status := path.Dir(p)
 		name := path.Base(p)
 		uuid := strings.TrimSuffix(name, ".yml")
@@ -105,6 +109,57 @@ func ResolveConflicts(repoPath string) error {
 	}
 
 	return RunGitCmd(repoPath, "commit", "--no-gpg-sign", "--no-edit")
+}
+
+// gitPaths runs a git command with NUL separated output and returns the paths.
+func gitPaths(repoPath string, args ...string) ([]string, error) {
+	out, err := gitOutput(repoPath, args...)
+	if err != nil {
+		return nil, err
+	}
+
+	return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), nil
+}
+
+// splitTasks returns the tasks that the merge in progress left in several
+// status directories, because each side moved the file to a different one. A
+// task that was already like that on one side is left alone.
+func splitTasks(repoPath string) ([]string, error) {
+	var split, known []string
+
+	for _, args := range [][]string{
+		{"ls-tree", "-r", "-z", "--name-only", "HEAD"},
+		{"ls-tree", "-r", "-z", "--name-only", "MERGE_HEAD"},
+		{"ls-files", "-z"},
+	} {
+		paths, err := gitPaths(repoPath, args...)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list tasks: %w", err)
+		}
+
+		statuses := make(map[string]string)
+		split = nil
+
+		for _, p := range paths {
+			status, name := path.Dir(p), path.Base(p)
+			uuid := strings.TrimSuffix(name, ".yml")
+
+			if !StrSliceContains(ALL_STATUSES, status) || !IsValidUUID4String(uuid) {
+				continue
+			}
+
+			if other, ok := statuses[uuid]; ok && other != status &&
+				!StrSliceContains(known, uuid) {
+				split = append(split, uuid)
+			}
+
+			statuses[uuid] = status
+		}
+
+		known = append(known, split...)
+	}
+
+	return split, nil
 }
 
 // taskAtRev loads a task from whichever status directory holds it at rev. It
