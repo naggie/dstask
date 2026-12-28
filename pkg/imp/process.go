@@ -36,6 +36,9 @@ func ProcessTask(repo string, task dstask.Task) error {
 			return fmt.Errorf("failed to unmarshal %q: %s", filepath, err.Error())
 		}
 
+		// the status is not in the file, only in its directory
+		localTask.Status = status
+
 		found = true
 
 		err = os.Remove(filepath)
