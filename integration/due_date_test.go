@@ -420,6 +420,64 @@ func TestModifyCommandWithDueDates(t *testing.T) {
 	assertDateEqual(t, getTestDate(2025, time.June, 18), tasks[0].Due)
 }
 
+func TestStartNewTaskWithDueDate(t *testing.T) {
+	repo, cleanup := makeDstaskRepo(t)
+	defer cleanup()
+
+	program := testCmd(repo)
+
+	output, exiterr, success := program("start", "Task with full date", "due:2025-07-01")
+	assertProgramResult(t, output, exiterr, success)
+
+	output, exiterr, success = program("show-active")
+	assertProgramResult(t, output, exiterr, success)
+
+	tasks := unmarshalTaskArray(t, output)
+	assertDateEqual(t, getTestDate(2025, 7, 1), tasks[0].Due)
+	assert.Equal(t, "Task with full date", tasks[0].Summary)
+}
+
+func TestStartNewTaskInDueContext(t *testing.T) {
+	repo, cleanup := makeDstaskRepo(t)
+	defer cleanup()
+
+	program := testCmd(repo)
+
+	output, exiterr, success := program("context", "due:2025-09-01")
+	assertProgramResult(t, output, exiterr, success)
+
+	output, exiterr, success = program("start", "Task 1")
+	assertProgramResult(t, output, exiterr, success)
+
+	output, exiterr, success = program("show-active", "--")
+	assertProgramResult(t, output, exiterr, success)
+
+	tasks := unmarshalTaskArray(t, output)
+	assert.Len(t, tasks, 1)
+	assertDateEqual(t, getTestDate(2025, 9, 1), tasks[0].Due)
+}
+
+func TestStartNewTaskInDueRangeContext(t *testing.T) {
+	repo, cleanup := makeDstaskRepo(t)
+	defer cleanup()
+
+	program := testCmd(repo)
+
+	output, exiterr, success := program("context", "due:this-week")
+	assertProgramResult(t, output, exiterr, success)
+
+	// a range is a filter only and sets no due date
+	output, exiterr, success = program("start", "Task 1")
+	assertProgramResult(t, output, exiterr, success)
+
+	output, exiterr, success = program("show-active", "--")
+	assertProgramResult(t, output, exiterr, success)
+
+	tasks := unmarshalTaskArray(t, output)
+	assert.Len(t, tasks, 1)
+	assert.True(t, tasks[0].Due.IsZero())
+}
+
 func TestTemplatesWithDueDates(t *testing.T) {
 	repo, cleanup := makeDstaskRepo(t)
 	defer cleanup()
@@ -831,6 +889,9 @@ func TestInvalidDueRanges(t *testing.T) {
 		{"modify", "1", "due.after:2025-07-01", "due.before:2025-07-31"},
 		{"log", "Task", "due:this-week"},
 		{"template", "Task", "due.after:2025-07-01", "due.before:2025-07-31"},
+		{"start", "Task", "due.before:2025-07-31"},
+		{"start", "Task", "due:this-week"},
+		{"start", "Task", "due:none"},
 	}
 
 	output, exiterr, success := program("add", "Task 1")
