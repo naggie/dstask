@@ -118,3 +118,32 @@ func TestParseShortDate(t *testing.T) {
 		assert.Equal(t, tc.want, due, "%s on %s", tc.dateStr, tc.now)
 	}
 }
+
+func TestDuePeriodMidnightDST(t *testing.T) {
+	beirut, err := time.LoadLocation("Asia/Beirut")
+	if err != nil {
+		t.Skip("time zone Asia/Beirut not available")
+	}
+	local := time.Local
+	time.Local = beirut
+	defer func() { time.Local = local }()
+
+	// Sunday starts at 01:00. Both Mondays still start at midnight.
+	date := func(day, hour int) time.Time {
+		return time.Date(2026, time.March, day, hour, 0, 0, 0, beirut)
+	}
+	sunday := date(29, 12)
+	start, end, ok := parseDuePeriod("due:this-week", sunday)
+	assert.True(t, ok)
+	assert.Equal(t, date(23, 0), start)
+	week := Query{DateFilter: "after", Due: start, DueEnd: end}
+	late := Task{Due: date(29, 23)}
+	assert.True(t, late.MatchesFilter(week))
+	monday := Task{Due: date(30, 0)}
+	assert.False(t, monday.MatchesFilter(week))
+	assert.False(t, monday.MatchesFilter(Query{DateFilter: "before", Due: end}))
+
+	next, _, ok := parseDuePeriod("due:next-week", sunday)
+	assert.True(t, ok)
+	assert.Equal(t, date(30, 0), next)
+}

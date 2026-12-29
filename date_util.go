@@ -10,6 +10,13 @@ func startOfDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.Local)
 }
 
+// Construct midnight on the target date. AddDate would carry a 01:00
+// start across days when a DST change skips midnight.
+func dayBoundary(t time.Time, offset int) time.Time {
+	year, month, day := t.Date()
+	return time.Date(year, month, day+offset, 0, 0, 0, 0, t.Location())
+}
+
 // parseDuePeriod maps due:this-week, due:next-week, due:this-month and
 // due:next-month to an inclusive date range. Weeks run from Monday to Sunday.
 func parseDuePeriod(dueStr string, now time.Time) (start, end time.Time, ok bool) {
@@ -18,17 +25,16 @@ func parseDuePeriod(dueStr string, now time.Time) (start, end time.Time, ok bool
 		return start, end, false
 	}
 
-	today := startOfDay(now)
-	year, month, _ := today.Date()
-	sinceMonday := (int(today.Weekday()) + 6) % 7
+	year, month, _ := now.Date()
+	sinceMonday := (int(now.Weekday()) + 6) % 7
 
 	switch period {
 	case "this-week":
-		start = today.AddDate(0, 0, -sinceMonday)
-		return start, start.AddDate(0, 0, 6), true
+		start = dayBoundary(now, -sinceMonday)
+		return start, dayBoundary(start, 6), true
 	case "next-week":
-		start = today.AddDate(0, 0, 7-sinceMonday)
-		return start, start.AddDate(0, 0, 6), true
+		start = dayBoundary(now, 7-sinceMonday)
+		return start, dayBoundary(start, 6), true
 	case "this-month":
 		return time.Date(year, month, 1, 0, 0, 0, 0, time.Local),
 			time.Date(year, month+1, 0, 0, 0, 0, 0, time.Local), true
