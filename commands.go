@@ -767,6 +767,10 @@ func CommandStart(conf Config, ctx, query Query) error {
 			}
 		}
 	} else if query.Text != "" {
+		if query.DateFilter != "" && query.DateFilter != "in" && query.DateFilter != "on" {
+			return errors.New("cannot use date filter with start command")
+		}
+
 		// create a new task that is already active (started)
 		query, err = query.Merge(withoutDueFilter(ctx))
 		if err != nil {
@@ -780,6 +784,7 @@ func CommandStart(conf Config, ctx, query Query) error {
 			Tags:         withoutWildcardTags(query.Tags),
 			Project:      query.Project,
 			Priority:     query.Priority,
+			Due:          query.Due,
 			Notes:        query.Note,
 		}
 		task, err = ts.LoadTask(task)
