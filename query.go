@@ -209,9 +209,12 @@ func ParseQuery(args ...string) (Query, error) {
 				}
 			}
 		} else if strings.HasPrefix(lcItem, "template:") {
-			if s, err := strconv.ParseInt(lcItem[9:], 10, 64); err == nil {
-				template = int(s)
+			s, err := strconv.ParseInt(lcItem[9:], 10, 64)
+			if err != nil || s < 1 {
+				return Query{}, errors.New("invalid template id: " + item + "\n" +
+					"Expected format: template:<id>")
 			}
+			template = int(s)
 		} else if len(item) > 1 && lcItem[0:1] == "+" {
 			tags = append(tags, lcItem[1:])
 		} else if len(item) > 1 && lcItem[0:1] == "-" {
