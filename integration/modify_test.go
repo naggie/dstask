@@ -65,3 +65,29 @@ func TestModifyTasksInContext(t *testing.T) {
 	tasks := unmarshalTaskArray(t, output)
 	assert.Equal(t, []string{"extra", "three"}, tasks[0].Tags, "tags should have been modified")
 }
+
+func TestModifyRejectsDateFilters(t *testing.T) {
+	repo, cleanup := makeDstaskRepo(t)
+	defer cleanup()
+
+	program := testCmd(repo)
+
+	output, exiterr, success := program("add", "one", "due:2025-09-01")
+	assertProgramResult(t, output, exiterr, success)
+
+	for _, filter := range []string{"due.before:2025-10-01", "due.after:2025-10-01", "due:overdue"} {
+		_, _, success = program("modify", "1", filter)
+		assert.False(t, success, filter)
+	}
+
+	output, exiterr, success = program("next")
+	assertProgramResult(t, output, exiterr, success)
+	assertDateEqual(t, getTestDate(2025, 9, 1), unmarshalTaskArray(t, output)[0].Due)
+
+	output, exiterr, success = program("modify", "1", "due.on:2025-10-01")
+	assertProgramResult(t, output, exiterr, success)
+
+	output, exiterr, success = program("next")
+	assertProgramResult(t, output, exiterr, success)
+	assertDateEqual(t, getTestDate(2025, 10, 1), unmarshalTaskArray(t, output)[0].Due)
+}
