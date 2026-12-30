@@ -148,9 +148,11 @@ func (t *TwTask) ConvertStatus() string {
 	}
 }
 
-// GetResolvedTime returns the completion time, falling back to the last modification.
+// GetResolvedTime returns when a task was completed or deleted, falling back to
+// the last modification. Recurring tasks are imported as resolved too.
 func (t *TwTask) GetResolvedTime() time.Time {
-	if t.Status == "completed" {
+	switch t.Status {
+	case "completed", "deleted", "recurring":
 		if !t.End.IsZero() {
 			return t.End.Time
 		}
