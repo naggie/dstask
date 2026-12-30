@@ -281,6 +281,7 @@ func CommandLog(conf Config, ctx, query Query) error {
 		Project:      query.Project,
 		Priority:     query.Priority,
 		Due:          query.Due,
+		Notes:        query.Note,
 		Resolved:     time.Now(),
 	}
 	task, err = ts.LoadTask(task)
