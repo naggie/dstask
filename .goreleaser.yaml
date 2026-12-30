@@ -27,6 +27,7 @@ builds:
       - darwin_amd64
       - darwin_arm64
       - windows_amd64
+      - windows_arm64
 
   - id: dstask-import
     binary: dstask-import
@@ -44,6 +45,7 @@ builds:
       - darwin_amd64
       - darwin_arm64
       - windows_amd64
+      - windows_arm64
 
 archives:
   - formats: [binary]
