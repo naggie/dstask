@@ -191,13 +191,13 @@ func (t *Task) MatchesFilter(query Query) bool {
 			return false
 		}
 		// before and the end of a range are inclusive for the whole day
-		if !query.DueEnd.IsZero() && !t.Due.Before(query.DueEnd.AddDate(0, 0, 1)) {
+		if !query.DueEnd.IsZero() && !t.Due.Before(dayBoundary(query.DueEnd, 1)) {
 			return false
 		}
 		if query.DateFilter == "after" && t.Due.Before(query.Due) {
 			return false
 		}
-		if query.DateFilter == "before" && !t.Due.Before(query.Due.AddDate(0, 0, 1)) {
+		if query.DateFilter == "before" && !t.Due.Before(dayBoundary(query.Due, 1)) {
 			return false
 		}
 		if (query.DateFilter == "on" || query.DateFilter == "in") && !t.Due.Equal(query.Due) {
