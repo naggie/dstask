@@ -20,6 +20,9 @@ type TaskSet struct {
 	tasksByID   map[int]*Task
 	tasksByUUID map[string]*Task
 
+	// IDs of tasks that are still to be loaded, so new tasks do not take them
+	reservedIDs map[int]bool
+
 	// program metadata
 	idsFilePath string
 	repoPath    string
@@ -69,6 +72,9 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 		statuses = NON_RESOLVED_STATUSES
 	}
 
+	var tasks []Task
+	ts.reservedIDs = make(map[int]bool)
+
 	for _, status := range statuses {
 		dir := filepath.Join(repoPath, status)
 
@@ -98,13 +104,18 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 				continue
 			}
 
-			if _, err := ts.LoadTask(t); err != nil {
-				log.Printf("error loading task: %v\n", err)
-
-				continue
-			}
+			tasks = append(tasks, t)
+			ts.reservedIDs[t.ID] = true
 		}
 	}
+
+	for _, t := range tasks {
+		if _, err := ts.LoadTask(t); err != nil {
+			log.Printf("error loading task: %v\n", err)
+		}
+	}
+
+	ts.reservedIDs = nil
 
 	// hide some tasks by default. This is useful for things like templates and
 	// recurring tasks which are shown either directly or with show- commands
@@ -207,7 +218,7 @@ func (ts *TaskSet) LoadTask(task Task) (Task, error) {
 	// pick one if task isn't resolved and ID isn't there
 	if task.ID == 0 && task.Status != STATUS_RESOLVED {
 		for id := 1; id <= MAX_TASKS_OPEN; id++ {
-			if ts.tasksByID[id] == nil {
+			if ts.tasksByID[id] == nil && !ts.reservedIDs[id] {
 				task.ID = id
 
 				break
