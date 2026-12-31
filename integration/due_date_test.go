@@ -1,6 +1,8 @@
 package integration
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -1016,4 +1018,33 @@ func TestAddWithDueInDueAnyContext(t *testing.T) {
 	tasks := unmarshalTaskArray(t, output)
 	assert.Len(t, tasks, 1)
 	assertDateEqual(t, getRelativeDate(1), tasks[0].Due)
+}
+
+func TestDueDateFilterMatchesTasksWithATime(t *testing.T) {
+	repo, cleanup := makeDstaskRepo(t)
+	defer cleanup()
+
+	program := testCmd(repo)
+
+	dir := filepath.Join(repo, "pending")
+	assert.NoError(t, os.MkdirAll(dir, 0o700))
+
+	// dstask-import keeps the time of day of a Taskwarrior due date
+	due := time.Date(2025, time.September, 1, 15, 0, 0, 0, time.Local)
+	yaml := "summary: timed\npriority: P2\ncreated: 2025-01-01T00:00:00Z\ndue: " +
+		due.Format(time.RFC3339) + "\n"
+	file := filepath.Join(dir, "00000000-0000-4000-8000-000000000001.yml")
+	assert.NoError(t, os.WriteFile(file, []byte(yaml), 0o600))
+
+	for filter, matches := range map[string]int{
+		"due:2025-09-01":    1,
+		"due.on:2025-09-01": 1,
+		"due.in:2025-09-01": 1,
+		"due:2025-08-31":    0,
+		"due:2025-09-02":    0,
+	} {
+		output, exiterr, success := program("next", filter)
+		assertProgramResult(t, output, exiterr, success)
+		assert.Len(t, unmarshalTaskArray(t, output), matches, filter)
+	}
 }

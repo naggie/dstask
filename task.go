@@ -200,10 +200,8 @@ func (t *Task) MatchesFilter(query Query) bool {
 		if query.DateFilter == "before" && !t.Due.Before(dayBoundary(query.Due, 1)) {
 			return false
 		}
-		if (query.DateFilter == "on" || query.DateFilter == "in") && !t.Due.Equal(query.Due) {
-			return false
-		}
-		if query.DateFilter == "" && !t.Due.Equal(query.Due) {
+		if sameDateFilter(query.DateFilter, "") &&
+			(t.Due.Before(query.Due) || !t.Due.Before(dayBoundary(query.Due, 1))) {
 			return false
 		}
 	}
