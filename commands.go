@@ -16,6 +16,9 @@ func CommandAdd(conf Config, ctx, query Query) error {
 	if query.Text == "" && query.Template == 0 {
 		return errors.New("task description or template required")
 	}
+	if query.Template < 0 {
+		return errors.New("invalid template id, expected template:<id>")
+	}
 	if query.DateFilter != "" && query.DateFilter != "in" && query.DateFilter != "on" {
 		return errors.New("cannot use date filter with add command")
 	}
@@ -728,7 +731,7 @@ func CommandStart(conf Config, ctx, query Query) error {
 		return err
 	}
 
-	if query.Template > 0 {
+	if query.Template != 0 {
 		return errors.New("templates not yet supported for start command")
 	}
 	if query.HasWildcardTags() {

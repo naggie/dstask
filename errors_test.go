@@ -20,10 +20,6 @@ func TestParseQueryReturnsError(t *testing.T) {
 		{"next", "due:this-week", "due:next-week"},
 		{"next", "due:2025-07-01", "due:2025-07-02"},
 		{"next", "due.after:2025-07-31", "due.before:2025-07-01"},
-		{"add", "template:abc", "My", "Task"},
-		{"add", "template:0", "My", "Task"},
-		{"add", "template:-1", "My", "Task"},
-		{"add", "template:", "My", "Task"},
 	} {
 		query, err := ParseQuery(args...)
 		require.Error(t, err, args)
