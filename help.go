@@ -147,11 +147,12 @@ Resolve a task. Optional text may be added, which will be appended to the note.
 Example: dstask context +work -bug
 Example: dstask context none
 
-Set a global filter consisting of a project, tags or antitags. Subsequent new
-tasks and most commands will then have this filter applied automatically.
+A context is a global filter, such as a project or a set of tags, that
+dstask applies automatically to most commands and new tasks.
 
-For example, if you were to run "task add fix the webserver," the given task
-would then have the tag "work" applied automatically.
+With "dstask context +work -bug", "dstask next" shows only tasks tagged
+"work". The antitag "-bug" excludes tasks also tagged "bug".
+"dstask add fix the webserver" automatically adds the "work" tag.
 
 To reset to no context, run: dstask context none
 
