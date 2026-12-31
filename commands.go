@@ -312,7 +312,7 @@ func CommandModify(conf Config, ctx, query Query) error {
 		return errMultiplePriorities("modify")
 	}
 
-	if !query.DueEnd.IsZero() || query.DateFilter == "any" {
+	if query.DateFilter != "none" && !sameDateFilter(query.DateFilter, "") {
 		return errors.New("modify needs a single due date (or due:none to remove it)")
 	}
 
