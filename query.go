@@ -209,9 +209,13 @@ func ParseQuery(args ...string) (Query, error) {
 				}
 			}
 		} else if strings.HasPrefix(lcItem, "template:") {
-			if s, err := strconv.ParseInt(lcItem[9:], 10, 64); err == nil {
-				template = int(s)
+			s, err := strconv.ParseInt(lcItem[9:], 10, 64)
+			if err != nil || s < 1 {
+				// Rejected by the commands that use templates. An error here would
+				// also break completion of template: and arguments passed to git.
+				s = -1
 			}
+			template = int(s)
 		} else if len(item) > 1 && lcItem[0:1] == "+" {
 			tags = append(tags, lcItem[1:])
 		} else if len(item) > 1 && lcItem[0:1] == "-" {
