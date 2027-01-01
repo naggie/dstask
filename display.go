@@ -198,8 +198,10 @@ func (t *Task) Style() RowStyle {
 		style.Fg = getFg(FG_PRIORITY_HIGH, FG_ACTIVE_PRIORITY_HIGH)
 	} else if t.Priority == PRIORITY_LOW {
 		style.Fg = getFg(FG_PRIORITY_LOW, FG_ACTIVE_PRIORITY_LOW)
-	} else {
-		style.Fg = getFg(FG_DEFAULT, FG_ACTIVE)
+	} else if active {
+		style.Fg = FG_ACTIVE
+	} else if paused {
+		style.Fg = FG_DEFAULT
 	}
 
 	if active {

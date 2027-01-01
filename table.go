@@ -2,6 +2,9 @@ package dstask
 
 import (
 	"fmt"
+	"io"
+	"os"
+	"strconv"
 	"strings"
 
 	"github.com/mattn/go-runewidth"
@@ -60,11 +63,27 @@ func (t *Table) AddRow(row []string, style RowStyle) {
 	t.RowStyles = append(t.RowStyles, style)
 }
 
+func ansiStyle(mode, fg, bg int) string {
+	codes := []string{strconv.Itoa(mode)}
+	if fg != 0 {
+		codes = append(codes, fmt.Sprintf("38;5;%d", fg))
+	}
+	if bg != 0 {
+		codes = append(codes, fmt.Sprintf("48;5;%d", bg))
+	}
+
+	return "\033[" + strings.Join(codes, ";") + "m"
+}
+
 // render table, returning count of rows rendered
 // gap of zero means fit terminal exactly by truncating table -- you will want
 // a larger gap to account for prompt or other text. A gap of -1 means the row
 // count is not limited -- useful for reports or inspecting tasks.
 func (t *Table) Render() {
+	t.render(os.Stdout)
+}
+
+func (t *Table) render(w io.Writer) {
 	originalWidths := make([]int, len(t.Header))
 
 	// account for data rows using display width
@@ -114,22 +133,14 @@ func (t *Table) Render() {
 		fg := t.RowStyles[i].Fg
 		bg := t.RowStyles[i].Bg
 
-		// defaults
+		// default mode; leave zero fg/bg unset so the terminal defaults are used
 		if mode == 0 {
 			mode = MODE_DEFAULT
 		}
 
-		if fg == 0 {
-			fg = FG_DEFAULT
-		}
-
-		if bg == 0 {
-			/// alternate if not specified
-			if i%2 != 0 {
-				bg = BG_DEFAULT_1
-			} else {
-				bg = BG_DEFAULT_2
-			}
+		resetFg := "\033[39m"
+		if fg != 0 {
+			resetFg = fmt.Sprintf("\033[38;5;%dm", fg)
 		}
 
 		cells := row
@@ -144,7 +155,7 @@ func (t *Table) Render() {
 					" "+NOTE_MODE_KEYWORD+" ",
 					fmt.Sprintf("\033[38;5;%dm ", FG_NOTE),
 					1,
-				) + fmt.Sprintf("\033[38;5;%dm", fg)
+				) + resetFg
 			}
 
 			cells[i] = trimmed
@@ -153,6 +164,6 @@ func (t *Table) Render() {
 		line := strings.Join(cells, strings.Repeat(" ", TABLE_COL_GAP))
 
 		// print style, line then reset
-		fmt.Printf("\033[%d;38;5;%d;48;5;%dm%s\033[0m\n", mode, fg, bg, line)
+		_, _ = fmt.Fprintf(w, "%s%s\033[0m\n", ansiStyle(mode, fg, bg), line)
 	}
 }

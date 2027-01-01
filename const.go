@@ -91,8 +91,8 @@ const (
 	TABLE_COL_GAP               = 2   // differentiate columns
 	MODE_HEADER                 = 4
 	FG_DEFAULT                  = 250
-	BG_DEFAULT_1                = 233
-	BG_DEFAULT_2                = 232
+	BG_DEFAULT_1                = 0 // terminal default background
+	BG_DEFAULT_2                = 0 // terminal default background
 	MODE_DEFAULT                = 0
 	FG_ACTIVE                   = 233
 	BG_ACTIVE                   = 250
