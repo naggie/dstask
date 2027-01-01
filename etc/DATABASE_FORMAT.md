@@ -8,27 +8,35 @@ local and can be reused when a task is resolved. Most commands skip the
 
 ## Switching to Markdown
 
-New tasks use YAML (`<uuid>.yml`) until you run `dstask migrate` or pull a
-migration from another machine. **Older versions cannot see Markdown tasks.**
-Upgrade every machine, including any scheduled imports, before migrating.
+When dstask creates a repository, it commits `.dstask-version` with the
+value `2` and stores tasks as `<uuid>.md`. Cloning an existing repository
+keeps its format. A repository without the marker uses `<uuid>.yml` for
+new tasks until it migrates or pulls a migration from another machine.
 
-Migration rejects unrecognised YAML fields instead of dropping them. Ordinary
-YAML edits still ignore those fields. Comments, quoting and key order are not
-preserved when rewriting YAML. Move important comments into the notes first.
+**Upgrade dstask and dstask-import on every machine before migrating.**
+Older versions cannot see Markdown tasks. Move important YAML comments
+into the notes first: rewriting YAML does not preserve comments, quoting
+or key order.
 
-Markdown tasks with unrecognised front matter keys remain visible, but dstask
-won't rewrite them. If migration reports incompatible files, fix all listed
-files, commit the changes and run `dstask migrate` again. No tasks are
-converted until the entire migration succeeds.
+From **1 August 2027** (local time), migration runs automatically:
 
-1. Run `dstask sync` on each machine if you use a remote. Commit or stash any
-   outstanding manual edits. Check `dstask git status` on the machine that
-   will perform the migration.
-2. Run `dstask migrate` there. This converts all tasks, including resolved
-   tasks and templates, and records `2` in `.dstask-version` in a single Git
-   commit. Running it again on an already converted repository does nothing.
-3. Run `dstask sync` there, then on your other machines. Do not independently
-   migrate the other copies.
+- **With a remote:** `dstask sync` migrates after pulling and before pushing.
+- **Without a remote:** the next command that opens the repository migrates
+  it, even if you only list tasks or run an import.
+
+Migration converts all tasks, including resolved tasks and templates, and
+records the format marker in one Git commit. Support for `.yml` task files
+is scheduled to end in **February 2028**. Markdown files will still use YAML
+front matter.
+
+### Migrating early
+
+1. Commit or stash outstanding edits. If you use a remote, run `dstask sync`
+   on each machine to share the latest changes.
+2. Run `dstask migrate` on one machine. The repository must be clean.
+3. If you use a remote, run `dstask sync` there, then on the other machines.
+
+## Editing a Markdown task
 
 A version 2 task such as `pending/7b1db70c-7282-4e49-94f2-8514ba02d318.md`
 has YAML metadata between two `---` lines, followed immediately by the note:
@@ -46,20 +54,30 @@ created: 2026-01-02T10:00:00Z
 - [ ] Second step
 ```
 
+Markdown tasks with unrecognised front matter keys remain visible, but
+dstask won't rewrite them.
+
+## If migration is blocked
+
+If you have uncommitted changes or a task contains unrecognised YAML fields,
+automatic migration warns and continues with YAML. An explicit `dstask migrate`
+reports an error instead. No tasks are converted until the whole migration
+succeeds.
+
+Check `dstask git status`. Commit or stash outstanding edits and move any
+information from unrecognised fields into the notes before removing those
+fields. Ordinary YAML edits can discard them. Commit your fixes, then retry
+`dstask migrate` or let the next automatic migration run.
+
 ## Incoming YAML and recovery
 
-If dstask finds Markdown tasks without `.dstask-version`, it warns and
-continues reading both formats. New tasks use YAML. Restore the marker from
-Git if it was deleted by mistake, or run `dstask migrate` from a clean
-checkout to convert any remaining YAML tasks and restore the marker.
+If `.dstask-version` was deleted by mistake, restore it from Git or run
+`dstask migrate` from a clean checkout. Until the marker is restored, dstask
+warns when it finds Markdown tasks and continues reading both formats.
 
-After a repository has migrated, `dstask sync` converts incoming YAML tasks
-to Markdown in a separate commit after pulling and before pushing. Reading,
-editing or moving a task doesn't convert it. Without `.dstask-version`,
-sync leaves YAML tasks in their original format.
-
-If conversion fails, sync stops before pushing. Fix any reported files,
-commit or stash outstanding changes, then run `dstask sync` again.
+In a **migrated repository**, `dstask sync` converts incoming YAML tasks in
+a separate commit before pushing. If this fails, sync stops before the push.
+Fix any reported files, commit or stash outstanding changes and retry the sync.
 
 If an older client pushes a YAML copy of a migrated task, dstask shows the
 Markdown copy and refuses edits to that task until you run `dstask sync`.

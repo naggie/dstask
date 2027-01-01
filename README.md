@@ -118,9 +118,9 @@ Requirements:
    - Fish: run `dstask fish-completion > $__fish_config_dir/completions/dstask.fish`.
    - PowerShell (Windows): see section "PowerShell completion" below.
 1. Set up an alias in your `.bashrc`: `alias task=dstask` or `alias t=dstask` to make task management slightly faster.
-1. Create or clone a `~/.dstask` git repository for the data, if you haven't already:
-   - Linux/macOS: `mkdir ~/.dstask && git -C ~/.dstask init`
-   - Windows: `mkdir %USERPROFILE%\.dstask` then `git -C %USERPROFILE%\.dstask init`
+1. Run `dstask` to create a new task repository. If you already use dstask
+   on another machine, clone your [task repository](#database) before the
+   first run instead.
 
 ## Windows notes
 
@@ -404,16 +404,20 @@ See [etc/PERFORMANCE.md](etc/PERFORMANCE.md)
 
 # Database
 
-Upgrading dstask keeps your tasks in YAML. To switch to Markdown,
-**upgrade and sync all machines first**. Older versions cannot see Markdown
-tasks. Run `dstask migrate` in a clean repository on one machine, then
-`dstask sync` there and on the others. See [the database format](etc/DATABASE_FORMAT.md)
-for migration and recovery details.
+New repositories created by dstask use Markdown with YAML front matter.
+**Upgrade all machines before 1 August 2027.** Older versions cannot see
+Markdown tasks.
+
+From that date, existing YAML repositories migrate on the next `dstask sync`,
+or on the next command if there is no remote. To switch early, run
+`dstask migrate` in a clean repository. Support for `.yml` task files is
+scheduled to end in February 2028. See the [database format guide](etc/DATABASE_FORMAT.md)
+for migration and recovery instructions.
 
 The default database location is:
 
 - Linux/macOS: `~/.dstask/`
-- Windows: `%USERPROFILE%\\.dstask`
+- Windows: `%USERPROFILE%\.dstask`
 
 It can be configured by the environment variable `DSTASK_GIT_REPO`.
 

@@ -195,16 +195,24 @@ is at ~/.dstask by default.
 	case CMD_MIGRATE:
 		helpStr = `Usage: dstask migrate
 
-Convert all tasks, including resolved tasks, to Markdown with YAML front matter
-in one Git commit. Upgrade and sync all machines first: older clients
-cannot read Markdown tasks. Requires a clean repository. Run dstask sync after.
+Convert all YAML tasks, including resolved tasks and templates, to Markdown
+with YAML front matter in one Git commit. Requires a clean repository.
+Upgrade all machines first: older versions cannot see Markdown tasks.
+If you use a remote, run dstask sync before and after migrating.
+
+From 1 August 2027, migration runs automatically during dstask sync, or on
+the next command if there is no remote. Run dstask migrate to switch early.
 `
 	case CMD_SYNC:
 		helpStr = `Usage: dstask sync
 
 Synchronise with the remote git server. Runs git pull then git push.
-In migrated repositories, sync converts incoming YAML tasks to Markdown
-before pushing. Other repositories keep using YAML.
+
+From 1 August 2027, sync migrates YAML repositories to Markdown between
+pull and push. If migration is blocked, sync warns and continues with YAML.
+In a migrated repository, sync converts incoming YAML tasks and merges
+duplicate YAML and Markdown copies before pushing.
+
 Conflicting changes to tasks are merged field by field. Fields changed
 differently on both machines keep the local value and record the other in the
 notes. Other conflicts abort the merge, and must be resolved manually in
