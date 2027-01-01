@@ -314,6 +314,22 @@ func (ts *TaskSet) GetByID(id int) (Task, error) {
 	return *ts.tasksByID[id], nil
 }
 
+func (ts *TaskSet) getTemplate(query Query) (Task, error) {
+	if query.TemplateUUID == "" {
+		return ts.GetByID(query.Template)
+	}
+
+	// Use the spelling from the filename first. Generated UUIDs are lowercase.
+	task := ts.tasksByUUID[query.TemplateUUID]
+	if task == nil {
+		task = ts.tasksByUUID[strings.ToLower(query.TemplateUUID)]
+	}
+	if task == nil {
+		return Task{}, fmt.Errorf("no open task with UUID %s exists", query.TemplateUUID)
+	}
+	return *task, nil
+}
+
 func (ts *TaskSet) Tasks() []Task {
 	tasks := make([]Task, 0, len(ts.tasks))
 	for _, task := range ts.tasks {

@@ -27,6 +27,7 @@ type Query struct {
 	Priority      string
 	Priorities    []string // all if more than one is given (any matches), else nil
 	Template      int
+	TemplateUUID  string
 	Text          string
 	IgnoreContext bool
 	// any words after the note operator: /
@@ -76,6 +77,8 @@ func (query Query) String() string {
 
 	if query.Template > 0 {
 		args = append(args, fmt.Sprintf("template:%v", query.Template))
+	} else if query.TemplateUUID != "" {
+		args = append(args, "template:"+query.TemplateUUID)
 	}
 
 	if query.Text != "" {
@@ -106,7 +109,27 @@ func (query Query) HasOperators() bool {
 		query.Due != time.Time{} ||
 		query.DateFilter != "" ||
 		query.Priority != "" ||
-		query.Template > 0)
+		query.Template > 0 ||
+		query.TemplateUUID != "")
+}
+
+// HasTemplate reports whether a template argument was supplied, even if invalid.
+func (query Query) HasTemplate() bool {
+	return query.Template != 0 || query.TemplateUUID != ""
+}
+
+func parseTemplate(value string) (int, string) {
+	if len(value) == 36 && IsValidUUID4String(value) {
+		return 0, value
+	}
+
+	id, err := strconv.Atoi(value)
+	if err != nil || id < 1 {
+		// Rejected by the commands that use templates. An error here would
+		// also break completion of template: and arguments passed to git.
+		return -1, ""
+	}
+	return id, ""
 }
 
 // ParseQuery parses the raw command line typed by the user.
@@ -134,6 +157,7 @@ func ParseQuery(args ...string) (Query, error) {
 	var priorities []string
 
 	var template int
+	var templateUUID string
 
 	var words []string
 
@@ -209,13 +233,7 @@ func ParseQuery(args ...string) (Query, error) {
 				}
 			}
 		} else if strings.HasPrefix(lcItem, "template:") {
-			s, err := strconv.ParseInt(lcItem[9:], 10, 64)
-			if err != nil || s < 1 {
-				// Rejected by the commands that use templates. An error here would
-				// also break completion of template: and arguments passed to git.
-				s = -1
-			}
-			template = int(s)
+			template, templateUUID = parseTemplate(item[9:])
 		} else if len(item) > 1 && lcItem[0:1] == "+" {
 			tags = append(tags, lcItem[1:])
 		} else if len(item) > 1 && lcItem[0:1] == "-" {
@@ -251,6 +269,7 @@ func ParseQuery(args ...string) (Query, error) {
 		Priority:      priority,
 		Priorities:    priorities,
 		Template:      template,
+		TemplateUUID:  templateUUID,
 		Text:          strings.Join(words, " "),
 		Note:          strings.Join(notes, " "),
 		IgnoreContext: ignoreContext,

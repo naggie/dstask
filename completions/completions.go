@@ -48,7 +48,7 @@ func Completions(conf dstask.Config, args []string, ctx dstask.Query) {
 		len(query.Tags) == 0 &&
 		len(query.AntiTags) == 0 &&
 		query.Priority == "" &&
-		query.Template == 0 &&
+		!query.HasTemplate() &&
 		!query.IgnoreContext &&
 		(query.Cmd == dstask.CMD_HELP || query.Cmd == "") {
 		for _, cmd := range dstask.ALL_CMDS {
