@@ -221,9 +221,47 @@ func removeTaskFiles(repoPath, uuid string) error {
 	return nil
 }
 
-// taskAtRev reads a single task at rev, or nil if absent. Of several YAML
-// copies it reads the one LoadTaskSet shows. Several copies are refused if any
-// is Markdown or if strictYAML is set, as converting would drop the others.
+// An old client can reintroduce YAML alongside Markdown in a merge commit.
+// Follow both parents: the migration may be on the other side of that merge.
+// Look for a format change, not an earlier move between status directories.
+func mergeCopies(repo, rev string, md, legacy Task) (Task, error) {
+	out, err := gitOutput(repo, "log", "--full-history", "--no-merges", "--no-renames",
+		"--format=%x00%P", "--name-status", "--diff-filter=AD", rev, "--",
+		"*/"+md.UUID+taskExtYAML, "*/"+md.UUID+taskExtMarkdown)
+	if err != nil {
+		return Task{}, fmt.Errorf("failed to find migration of %s: %w", md.UUID, err)
+	}
+
+	for _, commit := range splitPaths(out) {
+		parent, changes, _ := strings.Cut(commit, "\n")
+		var deleted string
+		var added bool
+		for _, line := range strings.Split(changes, "\n") {
+			action, p, ok := strings.Cut(line, "\t")
+			if !ok {
+				continue
+			}
+			if action == "D" && path.Ext(p) == taskExtYAML {
+				deleted = p
+			}
+			if action == "A" && path.Ext(p) == taskExtMarkdown {
+				added = true
+			}
+		}
+		if added && deleted != "" {
+			base, err := readTaskAtPath(repo, parent, md.UUID, deleted, true)
+			if err != nil {
+				return Task{}, err
+			}
+			return mergeTasks(*base, md, legacy)
+		}
+	}
+
+	return mergeTasks(Task{UUID: md.UUID}, md, legacy)
+}
+
+// taskAtRev reads a single task at rev, or nil if absent. Reconcile a mixed
+// pair before merging branches; legacy YAML-only repos use the first copy.
 func taskAtRev(repoPath, rev, uuid string, strictYAML bool) (*Task, error) {
 	var candidates []string
 
@@ -245,10 +283,25 @@ func taskAtRev(repoPath, rev, uuid string, strictYAML bool) (*Task, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	hasMD := slices.ContainsFunc(
-		paths,
-		func(p string) bool { return path.Ext(p) == taskExtMarkdown },
-	)
+	if len(paths) == 2 && path.Ext(paths[0]) != path.Ext(paths[1]) {
+		mdPath, yamlPath := paths[0], paths[1]
+		if path.Ext(mdPath) != taskExtMarkdown {
+			mdPath, yamlPath = yamlPath, mdPath
+		}
+		md, err := readTaskAtPath(repoPath, rev, uuid, mdPath, true)
+		if err != nil {
+			return nil, err
+		}
+		legacy, err := readTaskAtPath(repoPath, rev, uuid, yamlPath, true)
+		if err != nil {
+			return nil, err
+		}
+		merged, err := mergeCopies(repoPath, rev, *md, *legacy)
+		return &merged, err
+	}
+	hasMD := slices.ContainsFunc(paths, func(p string) bool {
+		return path.Ext(p) == taskExtMarkdown
+	})
 	if len(paths) > 1 && (strictYAML || hasMD) {
 		return nil, fmt.Errorf(
 			"multiple files for task %s at %s: %s", uuid, rev, strings.Join(paths, ", "),
@@ -259,6 +312,10 @@ func taskAtRev(repoPath, rev, uuid string, strictYAML bool) (*Task, error) {
 	p := candidates[slices.IndexFunc(candidates, func(c string) bool {
 		return slices.Contains(paths, c)
 	})]
+	return readTaskAtPath(repoPath, rev, uuid, p, strictYAML)
+}
+
+func readTaskAtPath(repoPath, rev, uuid, p string, strictYAML bool) (*Task, error) {
 	data, err := gitOutput(repoPath, "show", rev+":"+p)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read %s at %s: %w", p, rev, err)

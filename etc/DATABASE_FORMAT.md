@@ -61,7 +61,7 @@ sync leaves YAML tasks in their original format.
 If conversion fails, sync stops before pushing. Fix any reported files,
 commit or stash outstanding changes, then run `dstask sync` again.
 
-If a checkout contains both formats for one UUID, `dstask migrate` removes
-the YAML copy only if the tasks are identical. If they differ, compare both
-files, preserve the desired fields and notes in the Markdown file, remove
-the redundant YAML file and commit the resolution.
+If an older client pushes a YAML copy of a migrated task, dstask shows the
+Markdown copy and refuses edits to that task until you run `dstask sync`.
+Sync merges both copies and keeps the Markdown file. Check the notes for
+conflicting edits. `dstask migrate` only removes identical copies.

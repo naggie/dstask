@@ -37,7 +37,7 @@ func CommandMigrate(repo string) error {
 	if err != nil {
 		return err
 	}
-	if err := migrateTasks(repo, format); err != nil {
+	if err := migrateTasks(repo, format, false); err != nil {
 		return err
 	}
 	fmt.Println("Tasks are stored as Markdown. Run dstask sync to update the remote.")
@@ -46,7 +46,7 @@ func CommandMigrate(repo string) error {
 
 // Only an explicit migration may switch a YAML repository to Markdown.
 // Sync calls this for repositories already marked as Markdown.
-func migrateTasks(repo, format string) error {
+func migrateTasks(repo, format string, reconcile bool) error {
 	legacy := make(map[string]string)
 	markdown := make(map[string]string)
 	var problems []error
@@ -116,7 +116,7 @@ func migrateTasks(repo, format string) error {
 
 	paths := []string{versionFile}
 	for _, uuid := range slices.Sorted(maps.Keys(legacy)) {
-		changed, err := convertTask(tmp, uuid, legacy[uuid], markdown[uuid])
+		changed, err := convertTask(tmp, uuid, legacy[uuid], markdown[uuid], reconcile)
 		if err != nil {
 			problems = append(problems, err)
 			continue
@@ -168,7 +168,7 @@ func commitMigration(repo string, paths []string) error {
 	return err
 }
 
-func convertTask(repo, uuid, status, mdStatus string) ([]string, error) {
+func convertTask(repo, uuid, status, mdStatus string, reconcile bool) ([]string, error) {
 	read := func(status, ext string) (Task, error) {
 		t := Task{UUID: uuid, Status: status}
 		p := filepath.Join(status, uuid+ext)
@@ -198,8 +198,25 @@ func convertTask(repo, uuid, status, mdStatus string) ([]string, error) {
 		if md.Equals(t) {
 			return paths, os.Remove(filepath.Join(repo, old))
 		}
-		return nil, fmt.Errorf("conflicting copies %s and %s; resolve manually before migrating",
-			old, filepath.Join(mdStatus, uuid+taskExtMarkdown))
+		mdPath := filepath.Join(mdStatus, uuid+taskExtMarkdown)
+		if !reconcile {
+			return nil, fmt.Errorf(
+				"conflicting copies %s and %s; resolve manually before migrating",
+				old, mdPath,
+			)
+		}
+		merged, err := mergeCopies(repo, "HEAD", md, t)
+		if err != nil {
+			return nil, err
+		}
+		if err := merged.saveReplacingCopies(repo); err != nil {
+			return nil, err
+		}
+		paths = append(paths, mdPath)
+		if merged.Status != mdStatus {
+			paths = append(paths, filepath.Join(merged.Status, uuid+taskExtMarkdown))
+		}
+		return paths, nil
 	}
 	disk := t
 	disk.Status = ""

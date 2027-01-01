@@ -274,38 +274,114 @@ func TestSyncMergesLegacyEditsIntoMigratedRepo(t *testing.T) {
 	}
 }
 
-// An older client may commit both paths. Don't infer which copy to keep
-// or push a merge containing duplicate UUIDs.
-func TestSyncRefusesCopiesCommittedByOlderClient(t *testing.T) {
-	repoA, repoB, a, b := syncedPair(t, "task", "other")
+func TestSyncMergesCopiesCommittedByOlderClient(t *testing.T) {
+	for _, scenario := range []string{"fast-forward", "local edit", "local move"} {
+		t.Run(scenario, func(t *testing.T) {
+			repoA, repoB, a, b := syncedPair(t, "task", "other")
+			run(t, a, "migrate")
+			runOn(t, a, "task", "modify", "P1")
+			run(t, a, "sync")
 
+			// Reproduce 1.4.0 resolving the modify/delete conflict by
+			// keeping the edited YAML alongside the new Markdown.
+			runOn(t, b, "task", "note", "from B")
+			out, err := exec.Command("git", "-C", repoB, "pull", "-q", "--no-rebase",
+				"--no-edit", "-s", "recursive", "-X", "no-renames").CombinedOutput()
+			require.Error(t, err, string(out))
+			git(t, "-C", repoB, "add", "-A")
+			git(t, "-C", repoB, "commit", "-q", "--no-edit")
+			git(t, "-C", repoB, "push", "-q")
+			require.Len(t, trackedTaskFiles(t, repoB), 3)
+
+			out, warning := runWithDiagnostics(t, repoB, "next")
+			require.Contains(t, warning, "dstask sync")
+			open := tasksBySummary(t, out)
+			require.Len(t, open, 2)
+			require.Equal(t, "P1", open["task"].Priority)
+			require.Empty(t, open["task"].Notes)
+			_, exit, ok := b("modify", openTaskID(t, b, "task"), "P0")
+			require.False(t, ok)
+			require.Contains(t, string(exit.Stderr), "dstask sync")
+			require.Len(t, trackedTaskFiles(t, repoB), 3)
+
+			switch scenario {
+			case "local edit":
+				runOn(t, a, "task", "modify", "project:work")
+			case "local move":
+				runOn(t, a, "task", "start")
+			}
+			run(t, a, "sync")
+			git(t, "-C", repoB, "pull", "--ff-only")
+			for _, repo := range []string{repoA, repoB} {
+				assertAllMarkdown(t, repo, 2)
+				task := tasksBySummary(t, run(t, testCmd(repo), "show-open"))["task"]
+				require.Equal(t, "P1", task.Priority)
+				require.Equal(t, "from B", task.Notes)
+				if scenario == "local edit" {
+					require.Equal(t, "work", task.Project)
+				}
+				if scenario == "local move" {
+					require.Equal(t, dstask.STATUS_ACTIVE, task.Status)
+				}
+			}
+		})
+	}
+}
+
+func TestSyncMixedCopiesAcrossStatuses(t *testing.T) {
+	repo, offline, a, b := syncedPair(t, "finished", "started")
 	run(t, a, "migrate")
+	runOn(t, a, "finished", "done")
+
+	runOn(t, b, "finished", "note", "offline")
+	runOn(t, b, "started", "note", "offline")
+	runOn(t, b, "started", "start")
+	for _, p := range trackedTaskFiles(t, offline) {
+		data, err := os.ReadFile(path.Join(offline, p))
+		require.NoError(t, err)
+		require.NoError(t, os.MkdirAll(path.Join(repo, path.Dir(p)), 0o700))
+		require.NoError(t, os.WriteFile(path.Join(repo, p), data, 0o600))
+	}
+	git(t, "-C", repo, "add", ".")
+	git(t, "-C", repo, "commit", "-qm", "legacy edits")
+
+	out, warning := runWithDiagnostics(t, repo, "show-open")
+	require.Contains(t, warning, "dstask sync")
+	open := tasksBySummary(t, out)
+	require.NotContains(t, open, "finished")
+	require.Equal(t, dstask.STATUS_PENDING, open["started"].Status)
+
 	run(t, a, "sync")
+	assertAllMarkdown(t, repo, 2)
+	started := tasksBySummary(t, run(t, a, "show-open"))["started"]
+	require.Equal(t, dstask.STATUS_ACTIVE, started.Status)
+	require.Equal(t, "offline", started.Notes)
+	finished := tasksBySummary(t, run(t, a, "show-resolved"))["finished"]
+	require.Equal(t, "offline", finished.Notes)
+}
 
-	// what an older dstask sync does, without dstask reading the marker
-	runOn(t, b, "task", "note", "from B")
+func TestSyncMixedCopiesWithoutMigrationBase(t *testing.T) {
+	repo, _, a, _ := syncedPair(t, "seed")
+	run(t, a, "migrate")
+	run(t, a, "add", "manual", "P1")
+	original := tasksBySummary(t, run(t, a, "show-open"))["manual"]
+	legacy := path.Join("active", original.UUID+".yml")
+	require.NoError(t, os.MkdirAll(path.Join(repo, "active"), 0o700))
+	require.NoError(t, os.WriteFile(path.Join(repo, legacy),
+		[]byte("summary: manual\npriority: P3\nnotes: offline\n"), 0o600))
+	git(t, "-C", repo, "add", legacy)
+	git(t, "-C", repo, "commit", "-qm", "independent YAML copy")
 
-	out, err := exec.Command(
-		"git", "-C", repoB, "pull", "-q", "--no-rebase", "--no-edit", "-X", "no-renames",
-	).CombinedOutput()
-	require.Error(t, err, string(out))
-	git(t, "-C", repoB, "add", "-A")
-	git(t, "-C", repoB, "commit", "-q", "--no-edit")
-	git(t, "-C", repoB, "push", "-q")
-
-	files := trackedTaskFiles(t, repoB)
-	require.Len(t, files, 3)
-
-	runOn(t, a, "task", "modify", "P1")
-	_, exit, ok := a("sync")
-	require.False(t, ok)
-	require.Contains(t, string(exit.Stderr), "multiple files for task")
-	require.Contains(t, string(exit.Stderr), ".md")
-	require.Contains(t, string(exit.Stderr), ".yml")
-	require.NoFileExists(t, path.Join(repoA, ".git", "MERGE_HEAD"))
-	assertAllMarkdown(t, repoA, 2)
-	require.Equal(t, "P1", tasksBySummary(t, run(t, a, "show-open"))["task"].Priority)
-	require.Equal(t, files, trackedTaskFiles(t, repoB))
+	out, warning := runWithDiagnostics(t, repo, "show-open")
+	require.Contains(t, warning, "dstask sync")
+	require.Equal(t, original, tasksBySummary(t, out)["manual"])
+	run(t, a, "add", "unrelated")
+	run(t, a, "sync")
+	assertAllMarkdown(t, repo, 3)
+	merged := tasksBySummary(t, run(t, a, "show-open"))["manual"]
+	require.Equal(t, original.Priority, merged.Priority)
+	require.Contains(t, merged.Notes, "offline")
+	require.Contains(t, merged.Notes, "sync conflict: priority was P3")
 }
 
 // Repositories that never opted in must keep working with duplicates left

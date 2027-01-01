@@ -77,14 +77,15 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 		statuses = NON_RESOLVED_STATUSES
 	}
 
-	var tasks []Task
-	ts.reservedIDs = make(map[int]bool)
-
-	// tasks waiting in the slice above, as they are not in tasksByUUID yet
-	queued := make(map[string]bool)
-
+	// Choose the copy before assigning IDs: a YAML task may appear in an
+	// earlier status directory than its Markdown counterpart.
+	type source struct {
+		taskFile
+		mixed bool
+	}
+	var order []string
+	sources := make(map[string]source)
 	warnOnMarkdown := format == taskExtYAML
-	markdown := make(map[string]bool)
 	for _, status := range statuses {
 		dir := filepath.Join(repoPath, status)
 
@@ -114,32 +115,51 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 				warnMissingVersion()
 				warnOnMarkdown = false
 			}
-			if ext == taskExtMarkdown {
-				markdown[uuid] = true
-			}
-			if queued[uuid] {
-				if !markdown[uuid] {
-					// the first YAML copy wins; saving it removes the others
-					continue
+			s, found := sources[uuid]
+			switch {
+			case !found:
+				order = append(order, uuid)
+				s.taskFile = taskFile{status, ext}
+			case s.ext != ext:
+				s.mixed = true
+				if ext == taskExtMarkdown {
+					s.taskFile = taskFile{status, ext}
 				}
-				return nil, fmt.Errorf(
-					"multiple files for task %s; resolve before continuing",
-					uuid,
-				)
+			case ext == taskExtMarkdown:
+				return nil, fmt.Errorf("multiple Markdown files for task %s", uuid)
 			}
+			sources[uuid] = s
+		}
+	}
 
-			t, err := loadTask(filepath.Join(dir, finfo.Name()), uuid, status, ext)
-			if err != nil {
-				log.Printf("error loading task: %v\n", err)
-
+	tasks := make([]Task, 0, len(order))
+	ts.reservedIDs = make(map[int]bool)
+	for _, uuid := range order {
+		s := sources[uuid]
+		if !includeResolved && format == taskExtMarkdown && s.ext == taskExtYAML {
+			// Don't resurrect a resolved task or scan the entire archive.
+			_, err := os.Stat(filepath.Join(repoPath, STATUS_RESOLVED, uuid+taskExtMarkdown))
+			if err == nil {
+				log.Printf("task %s also has a resolved Markdown copy; run dstask sync", uuid)
 				continue
 			}
-
-			t.ID = ids[uuid]
-			tasks = append(tasks, t)
-			queued[uuid] = true
-			ts.reservedIDs[t.ID] = true
+			if !os.IsNotExist(err) {
+				return nil, err
+			}
 		}
+		p := filepath.Join(repoPath, s.status, uuid+s.ext)
+		t, err := loadTask(p, uuid, s.status, s.ext)
+		if err != nil {
+			log.Printf("error loading task: %v\n", err)
+			continue
+		}
+		if s.mixed {
+			t.writeErr = fmt.Errorf("task %s has YAML and Markdown copies; run dstask sync", uuid)
+			log.Printf("showing Markdown: %v", t.writeErr)
+		}
+		t.ID = ids[uuid]
+		tasks = append(tasks, t)
+		ts.reservedIDs[t.ID] = true
 	}
 
 	for _, t := range tasks {

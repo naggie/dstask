@@ -227,15 +227,16 @@ func TestMigrateLegacyCopies(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(repo, legacy), []byte(tc.content), 0o600))
 			gitCmd("add", legacy)
 			gitCmd("commit", "-m", tc.name)
-			_, _, ok := testCmd(repo)("show-open")
-			require.False(t, ok)
+			out, warning := runWithDiagnostics(t, repo, "show-open")
+			require.Contains(t, warning, "dstask sync")
+			require.Contains(t, tasksBySummary(t, out), "original")
 			require.FileExists(t, filepath.Join(repo, legacy))
 			if tc.name == "equivalent" {
 				run("migrate")
 				require.NoFileExists(t, filepath.Join(repo, legacy))
 				require.Contains(t, tasksBySummary(t, run("show-open")), "original")
 			} else {
-				_, _, ok = testCmd(repo)("migrate")
+				_, _, ok := testCmd(repo)("migrate")
 				require.False(t, ok)
 				require.FileExists(t, filepath.Join(repo, legacy))
 			}

@@ -58,7 +58,7 @@ type Task struct {
 	// (context etc)
 	filtered bool `json:"-"`
 
-	// set if rewriting the file would discard unknown front matter keys
+	// Set when rewriting the task could discard metadata or another copy.
 	writeErr error
 }
 

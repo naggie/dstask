@@ -147,6 +147,10 @@ func checkSyncTasks(repo, format string) error {
 		if !ok {
 			continue
 		}
+		// In migrated repos the conversion pass reconciles incoming YAML.
+		if format == taskExtMarkdown && path.Ext(p) == taskExtYAML {
+			continue
+		}
 		if previous := seen[uuid]; previous != "" &&
 			(path.Ext(previous) == taskExtMarkdown || path.Ext(p) == taskExtMarkdown) {
 			return fmt.Errorf(
@@ -207,7 +211,7 @@ func Sync(repoPath string) error {
 		return err
 	}
 	if format == taskExtMarkdown {
-		if err := migrateTasks(repoPath, format); err != nil {
+		if err := migrateTasks(repoPath, format, true); err != nil {
 			return err
 		}
 	} else if !merging {
