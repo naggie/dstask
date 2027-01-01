@@ -47,8 +47,8 @@ Tags, project and priority can be added anywhere within the task summary.
 Add -- to ignore the current context. / can be used when adding tasks to note
 any words after.
 
-A copy of an existing task can be made by including "template:<id>". See
-"dstask help template" for more information on templates.
+Copy an existing task with "template:<id>" or "template:<uuid>".
+See "dstask help template" for more information on templates.
 
 `
 	case CMD_TEMPLATE:
@@ -72,6 +72,10 @@ To create a new task from a template use the command:
 "dstask add template:<id> [task summary] [--]"
 The template task <id> remains unchanged, but a new task is created as a copy
 with any modifications made in the task summary.
+
+For scripts that run on multiple machines, use "template:<uuid>" with the
+full UUID from the JSON output of "dstask show-templates". Numeric IDs
+are local to each machine.
 
 Github-style task lists (checklists) are recommended for templates, useful for
 performing procedures. Example:

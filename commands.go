@@ -13,11 +13,11 @@ import (
 
 // CommandAdd adds a new task to the task database.
 func CommandAdd(conf Config, ctx, query Query) error {
-	if query.Text == "" && query.Template == 0 {
+	if query.Text == "" && !query.HasTemplate() {
 		return errors.New("task description or template required")
 	}
 	if query.Template < 0 {
-		return errors.New("invalid template id, expected template:<id>")
+		return errors.New("invalid template id, expected template:<id> or template:<uuid>")
 	}
 	if query.DateFilter != "" && query.DateFilter != "in" && query.DateFilter != "on" {
 		return errors.New("cannot use date filter with add command")
@@ -34,10 +34,10 @@ func CommandAdd(conf Config, ctx, query Query) error {
 		return err
 	}
 
-	if query.Template > 0 {
+	if query.HasTemplate() {
 		var taskSummary string
 
-		tt, err := ts.GetByID(query.Template)
+		tt, err := ts.getTemplate(query)
 		if err != nil {
 			return err
 		}
@@ -731,7 +731,7 @@ func CommandStart(conf Config, ctx, query Query) error {
 		return err
 	}
 
-	if query.Template != 0 {
+	if query.HasTemplate() {
 		return errors.New("templates not yet supported for start command")
 	}
 	if query.HasWildcardTags() {

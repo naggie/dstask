@@ -238,6 +238,7 @@ func TestParseQuery(t *testing.T) {
 
 func TestQueryStringRoundtrip(t *testing.T) {
 	tests := [][]string{
+		{"template:aBcDeF01-0000-4000-8000-000000000001"},
 		{"due:none"},
 		{"due:any"},
 		{"due.after:2025-07-01", "due.before:2025-07-31"},
