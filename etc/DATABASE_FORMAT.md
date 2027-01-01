@@ -18,9 +18,11 @@ Older versions cannot see Markdown tasks. Move important YAML comments
 into the notes first: rewriting YAML does not preserve comments, quoting
 or key order.
 
-From **1 August 2027** (local time), the next command that opens the
-repository migrates it, even if you only list tasks or run an import.
-This works offline whether or not you have a remote. If `dstask sync` is
+From **1 August 2027** (local time), the next task command or import migrates
+the repository, even if you only list tasks. `dstask undo`, `dstask git` and
+shell completion do not trigger migration.
+
+Migration works offline whether or not you have a remote. If `dstask sync` is
 the first command, it migrates after pulling and before pushing. Otherwise,
 share the migration commit the next time you sync or push.
 

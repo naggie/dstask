@@ -60,8 +60,12 @@ func main() {
 	if err := dstask.EnsureRepoExists(conf.Repo); err != nil {
 		exitFail(err.Error())
 	}
-	// Sync must pull before migrating. Explicit migration reports errors itself.
-	if query.Cmd != dstask.CMD_SYNC && query.Cmd != dstask.CMD_MIGRATE {
+	switch query.Cmd {
+	case dstask.CMD_SYNC, dstask.CMD_MIGRATE:
+		// Sync migrates after pulling; explicit migration reports errors itself.
+	case dstask.CMD_UNDO, dstask.CMD_GIT, dstask.CMD_COMPLETIONS:
+		// Don't change HEAD before undo or Git, or on tab completion.
+	default:
 		dstask.MigrateLocal(conf.Repo)
 	}
 

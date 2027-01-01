@@ -408,8 +408,8 @@ New repositories created by dstask use Markdown with YAML front matter.
 **Upgrade all machines before 1 August 2027.** Older versions cannot see
 Markdown tasks.
 
-From that date, the next command that opens a YAML repository migrates it
-to Markdown, even when offline. To switch early, run `dstask migrate` in a
+From that date, the next task command or import migrates an existing YAML
+repository to Markdown, even offline. To switch early, run `dstask migrate` in a
 clean repository. Support for `.yml` task files is scheduled to end in
 February 2028. See the [database format guide](etc/DATABASE_FORMAT.md) for
 migration and recovery instructions.

@@ -55,6 +55,28 @@ func TestScheduledLocalMigration(t *testing.T) {
 	assertAllMarkdown(t, repo, 2)
 }
 
+func TestScheduledMigrationSkipsGitCompletionAndUndo(t *testing.T) {
+	t.Setenv("DSTASK_TEST_DATE", "2027-07-31")
+	repo, run, gitCmd := migrationRepo(t)
+	run("add", "original", "+incoming")
+	before := gitCmd("rev-parse", "HEAD^{tree}")
+	run("add", "undo this")
+	head := gitCmd("rev-parse", "HEAD")
+
+	t.Setenv("DSTASK_TEST_DATE", "2027-08-01")
+	run("git", "status", "--porcelain")
+	require.Equal(t, head, gitCmd("rev-parse", "HEAD"))
+	out := run("_completions", "dstask", "add", "+inc")
+	require.Contains(t, string(out), "+incoming")
+	require.Equal(t, head, gitCmd("rev-parse", "HEAD"))
+
+	run("undo")
+	require.Equal(t, before, gitCmd("rev-parse", "HEAD^{tree}"))
+	require.NoFileExists(t, filepath.Join(repo, ".dstask-version"))
+	require.Contains(t, tasksBySummary(t, run("next")), "original")
+	assertAllMarkdown(t, repo, 1)
+}
+
 func TestScheduledSyncMigration(t *testing.T) {
 	t.Setenv("DSTASK_TEST_DATE", "2027-07-31")
 	repo, clone, a, b := syncedPair(t, "shared")
