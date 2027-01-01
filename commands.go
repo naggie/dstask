@@ -163,8 +163,8 @@ func CommandDone(conf Config, ctx, query Query) error {
 		task.Status = STATUS_RESOLVED
 		task.Resolved = time.Now()
 
-		if query.Text != "" {
-			task.Notes += "\n" + query.Text
+		if note := query.noteText(); note != "" {
+			task.Notes += "\n" + note
 		}
 
 		if err := ts.UpdateTask(task); err != nil {
@@ -419,11 +419,11 @@ func CommandNote(conf Config, ctx, query Query) error {
 		if err != nil {
 			return err
 		}
-		if query.Text != "" {
+		if note := query.noteText(); note != "" {
 			if task.Notes == "" {
-				task.Notes = query.Text
+				task.Notes = note
 			} else {
-				task.Notes += "\n" + query.Text
+				task.Notes += "\n" + note
 			}
 			if err := ts.UpdateTask(task); err != nil {
 				return err
@@ -750,8 +750,8 @@ func CommandStart(conf Config, ctx, query Query) error {
 			}
 			task.Status = STATUS_ACTIVE
 
-			if query.Text != "" {
-				task.Notes += "\n" + query.Text
+			if note := query.noteText(); note != "" {
+				task.Notes += "\n" + note
 			}
 
 			if err := ts.UpdateTask(task); err != nil {
@@ -829,8 +829,8 @@ func CommandStop(conf Config, ctx, query Query) error {
 		}
 		task.Status = STATUS_PAUSED
 
-		if query.Text != "" {
-			task.Notes += "\n" + query.Text
+		if note := query.noteText(); note != "" {
+			task.Notes += "\n" + note
 		}
 
 		if err := ts.UpdateTask(task); err != nil {

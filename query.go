@@ -99,6 +99,20 @@ func (query Query) PrintContextDescription() {
 	}
 }
 
+// noteText returns the text for the note of an existing task (done, note, start
+// and stop). All of it is a note already, so the words around the note operator
+// are kept as typed.
+func (query Query) noteText() string {
+	switch {
+	case query.Text == "":
+		return query.Note
+	case query.Note == "":
+		return query.Text
+	default:
+		return query.Text + " " + NOTE_MODE_KEYWORD + " " + query.Note
+	}
+}
+
 // HasOperators returns true if the query has positive or negative projects/tags,
 // dueDate, priorities or template.
 func (query Query) HasOperators() bool {
