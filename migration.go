@@ -8,9 +8,41 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 const versionFile = ".dstask-version"
+
+var migrationNow = time.Now
+
+func migrationDue(now time.Time) bool {
+	return !now.Before(time.Date(2027, time.August, 1, 0, 0, 0, 0, now.Location()))
+}
+
+// MigrateLocal runs the scheduled migration on repositories without remotes.
+// With a remote, sync must pull before deciding whether to migrate.
+func MigrateLocal(repo string) {
+	if !migrationDue(migrationNow()) {
+		return
+	}
+	if _, err := os.Lstat(filepath.Join(repo, versionFile)); !os.IsNotExist(err) {
+		return
+	}
+	remotes, err := gitOutput(repo, "remote")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: cannot check remotes; skipping migration: %v\n", err)
+		return
+	}
+	if len(remotes) == 0 {
+		autoMigrate(repo)
+	}
+}
+
+func autoMigrate(repo string) {
+	if err := migrateTasks(repo, taskExtYAML, false); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: continuing with YAML: %v\n", err)
+	}
+}
 
 func warnMissingVersion() {
 	fmt.Fprintln(os.Stderr, "Warning: Markdown tasks found without "+versionFile+".",
@@ -18,10 +50,18 @@ func warnMissingVersion() {
 }
 
 func repoFormat(repo string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(repo, versionFile))
+	p := filepath.Join(repo, versionFile)
+	info, err := os.Lstat(p)
 	if os.IsNotExist(err) {
 		return taskExtYAML, nil
 	}
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%s must be a regular file", versionFile)
+	}
+	data, err := os.ReadFile(p)
 	if err != nil {
 		return "", err
 	}
@@ -44,17 +84,24 @@ func CommandMigrate(repo string) error {
 	return nil
 }
 
-// Only an explicit migration may switch a YAML repository to Markdown.
-// Sync calls this for repositories already marked as Markdown.
+// Only sync in a migrated repository reconciles conflicting copies.
 func migrateTasks(repo, format string, reconcile bool) error {
 	legacy := make(map[string]string)
 	markdown := make(map[string]string)
 	var problems []error
 	for _, status := range ALL_STATUSES {
-		entries, err := os.ReadDir(filepath.Join(repo, status))
+		dir := filepath.Join(repo, status)
+		info, err := os.Lstat(dir)
 		if os.IsNotExist(err) {
 			continue
 		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("expected task directory at %s", dir)
+		}
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			return err
 		}
@@ -62,6 +109,9 @@ func migrateTasks(repo, format string, reconcile bool) error {
 			uuid, ext, ok := parseTaskFilename(entry.Name())
 			if !ok {
 				continue
+			}
+			if !entry.Type().IsRegular() {
+				return fmt.Errorf("not a regular task file: %s/%s", status, entry.Name())
 			}
 			files := legacy
 			if ext == taskExtMarkdown {
@@ -94,12 +144,7 @@ func migrateTasks(repo, format string, reconcile bool) error {
 		if len(legacy)+len(markdown)+len(problems) != 0 {
 			return fmt.Errorf("commit your tasks before migrating: %w", err)
 		}
-		if err := commitMigration(repo, []string{versionFile}); err != nil {
-			_, _ = gitOutput(repo, "rm", "--cached", "--ignore-unmatch", "--", versionFile)
-			_ = os.Remove(filepath.Join(repo, versionFile))
-			return err
-		}
-		return nil
+		return commitInitialFormat(repo)
 	}
 
 	// Convert and commit off-branch so a failed write or commit hook cannot
@@ -147,7 +192,16 @@ func migrateTasks(repo, format string, reconcile bool) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Converted %d YAML task(s) to Markdown\n", len(legacy))
+	fmt.Fprintf(os.Stderr, "Converted %d YAML task(s) to Markdown\n", len(legacy))
+	return nil
+}
+
+func commitInitialFormat(repo string) error {
+	if err := commitMigration(repo, []string{versionFile}); err != nil {
+		_, _ = gitOutput(repo, "rm", "--cached", "--ignore-unmatch", "--", versionFile)
+		_ = os.Remove(filepath.Join(repo, versionFile))
+		return err
+	}
 	return nil
 }
 

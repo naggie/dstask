@@ -93,11 +93,13 @@ func EnsureRepoExists(repoPath string) error {
 			return fmt.Errorf("failed to create directory in git repository: %w", err)
 		}
 
-		if err := RunGitCmd(repoPath, "init"); err != nil {
+		if err := RunGitCmd(repoPath, "init", "--quiet"); err != nil {
 			return fmt.Errorf("failed to run git cmd: %w", err)
 		}
-		fmt.Println("\nAdd a remote repository with:\n\n\tdstask git remote add origin <repo>")
-		fmt.Println() // must be a separate call else compiler complains of redundant \n
+		if err := commitInitialFormat(repoPath); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Add a remote repository with: dstask git remote add origin <repo>")
 	}
 
 	return nil
@@ -169,7 +171,7 @@ func checkSyncTasks(repo, format string) error {
 	return nil
 }
 
-// Sync pulls, converts incoming YAML in opted-in repositories, then pushes.
+// Sync pulls, migrates eligible repositories and incoming YAML, then pushes.
 func Sync(repoPath string) error {
 	if _, err := repoFormat(repoPath); err != nil {
 		return err
@@ -214,10 +216,15 @@ func Sync(repoPath string) error {
 		if err := migrateTasks(repoPath, format, true); err != nil {
 			return err
 		}
-	} else if !merging {
+	} else {
 		// ResolveConflicts already checked the merged tree before committing.
-		if err := checkSyncTasks(repoPath, format); err != nil {
-			return err
+		if !merging {
+			if err := checkSyncTasks(repoPath, format); err != nil {
+				return err
+			}
+		}
+		if migrationDue(migrationNow()) {
+			autoMigrate(repoPath)
 		}
 	}
 

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -28,6 +29,144 @@ func migrationRepo(t *testing.T) (string, func(...string) []byte, func(...string
 			require.NoError(t, err, string(out))
 			return strings.TrimSpace(string(out))
 		}
+}
+
+func TestNewRepositoryStartsWithMarkdown(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "new")
+	run(t, testCmd(repo), "add", "first")
+	assertAllMarkdown(t, repo, 1)
+	git(t, "-C", repo, "cat-file", "-e", "HEAD^:.dstask-version")
+}
+
+func TestScheduledLocalMigration(t *testing.T) {
+	t.Setenv("DSTASK_TEST_DATE", "2027-07-31")
+	repo, run, gitCmd := migrationRepo(t)
+	run("add", "legacy")
+	before := run("show-open")
+	require.True(t, strings.HasSuffix(gitCmd("ls-files", "pending"), ".yml"))
+	require.NoFileExists(t, filepath.Join(repo, ".dstask-version"))
+	head := gitCmd("rev-parse", "HEAD")
+
+	t.Setenv("DSTASK_TEST_DATE", "2027-08-01")
+	require.JSONEq(t, string(before), string(run("show-open")))
+	assertAllMarkdown(t, repo, 1)
+	require.Equal(t, head, gitCmd("rev-parse", "HEAD^"))
+	run("add", "after")
+	assertAllMarkdown(t, repo, 2)
+}
+
+func TestScheduledSyncMigration(t *testing.T) {
+	t.Setenv("DSTASK_TEST_DATE", "2027-07-31")
+	repo, clone, a, b := syncedPair(t, "shared")
+	run(t, b, "add", "from clone")
+	run(t, b, "sync")
+	require.NoFileExists(t, filepath.Join(clone, ".dstask-version"))
+	for _, p := range trackedTaskFiles(t, clone) {
+		require.Equal(t, ".yml", filepath.Ext(p))
+	}
+
+	t.Setenv("DSTASK_TEST_DATE", "2027-08-01")
+	run(t, a, "next")
+	require.NoFileExists(t, filepath.Join(repo, ".dstask-version"))
+	run(t, a, "sync")
+	assertAllMarkdown(t, repo, 2)
+
+	// The migration must be a single commit on top of the incoming tasks.
+	git(t, "-C", clone, "fetch", "origin")
+	git(t, "-C", clone, "diff", "--exit-code", "HEAD", "@{u}^")
+	git(t, "-C", clone, "pull", "--ff-only")
+	assertAllMarkdown(t, clone, 2)
+	require.Contains(t, tasksBySummary(t, run(t, b, "show-open")), "from clone")
+}
+
+func TestScheduledMigrationBlocked(t *testing.T) {
+	for _, command := range []string{"next", "sync"} {
+		for _, reason := range []string{"dirty", "unknown field"} {
+			t.Run(command+"/"+reason, func(t *testing.T) {
+				repo, run, gitCmd := migrationRepo(t)
+				run("add", "legacy")
+				if command == "sync" {
+					remote := t.TempDir()
+					git(t, "init", "-q", "--bare", remote)
+					gitCmd("remote", "add", "origin", remote)
+					gitCmd("push", "-u", "origin", "HEAD")
+				}
+				p := filepath.Join(repo, gitCmd("ls-files", "pending"))
+				data, err := os.ReadFile(p)
+				require.NoError(t, err)
+				detail := "clean repository"
+				if reason == "dirty" {
+					data = append(data, "# manual edit\n"...)
+				} else {
+					data = append(data, "custom: keep\n"...)
+					detail = "custom"
+				}
+				require.NoError(t, os.WriteFile(p, data, 0o600))
+				if reason == "unknown field" {
+					gitCmd("commit", "-am", "extra field")
+				}
+				head := gitCmd("rev-parse", "HEAD")
+				status := gitCmd("status", "--porcelain")
+
+				t.Setenv("DSTASK_TEST_DATE", "2027-08-02")
+				out, warning := runWithDiagnostics(t, repo, command)
+				require.Contains(t, warning, "Warning:")
+				require.Contains(t, warning, detail)
+				if command == "sync" {
+					require.Equal(t, head, gitCmd("rev-parse", "@{u}"))
+				} else {
+					require.Contains(t, tasksBySummary(t, out), "legacy")
+				}
+				require.Equal(t, head, gitCmd("rev-parse", "HEAD"))
+				require.Equal(t, status, gitCmd("status", "--porcelain"))
+				require.NoFileExists(t, filepath.Join(repo, ".dstask-version"))
+				got, err := os.ReadFile(p)
+				require.NoError(t, err)
+				require.Equal(t, data, got)
+
+				_, exit, ok := testCmd(repo)("migrate")
+				require.False(t, ok)
+				require.Contains(t, string(exit.Stderr), detail)
+			})
+		}
+	}
+}
+
+func TestMigrationRejectsSymlinks(t *testing.T) {
+	for _, name := range []string{
+		".dstask-version",
+		"pending/47328210-3536-4d4e-b915-0f53a120e652.yml",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo, run, gitCmd := migrationRepo(t)
+			run("add", "original")
+			target := filepath.Join(t.TempDir(), "external")
+			require.NoError(t, os.WriteFile(target, []byte("2"), 0o600))
+			if err := os.Symlink(target, filepath.Join(repo, name)); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			gitCmd("add", name)
+			gitCmd("commit", "-m", "symlink")
+			_, exit, ok := testCmd(repo)("migrate")
+			require.False(t, ok)
+			require.Contains(t, string(exit.Stderr), "regular")
+			got, err := os.ReadFile(target)
+			require.NoError(t, err)
+			require.Equal(t, "2", string(got))
+		})
+	}
+}
+
+func TestRemoveLegacyYAML(t *testing.T) {
+	if time.Now().Before(time.Date(2028, time.February, 1, 0, 0, 0, 0, time.Local)) {
+		t.Skip("keep YAML task compatibility until February 2028")
+	}
+	t.Fatal(`Remove legacy YAML task support:
+- .yml discovery, encoding, decoding and format selection in codec.go, task.go and taskset.go
+- scheduled and manual migration, the integration clock and the migrate command, help and completions
+- YAML conversion and mixed-copy reconciliation in git.go and merge.go
+- legacy fixtures, migration tests and rollout documentation, including this reminder
+Keep YAML front matter and Markdown task support.`)
 }
 
 func TestMigrateRepository(t *testing.T) {

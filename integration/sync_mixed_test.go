@@ -96,8 +96,15 @@ func TestSyncIndependentMigrations(t *testing.T) {
 	repoA, repoB, a, b := syncedPair(t, "shared", "untouched")
 	runOn(t, a, "shared", "modify", "P1")
 	runOn(t, b, "shared", "note", "from B")
-	run(t, a, "migrate")
-	run(t, b, "migrate")
+
+	// Disconnect both machines for the cutover, keeping their tracking branches.
+	t.Setenv("DSTASK_TEST_DATE", "2027-08-01")
+	for _, repo := range []string{repoA, repoB} {
+		git(t, "-C", repo, "config", "--rename-section", "remote.origin", "offline.origin")
+		run(t, testCmd(repo), "next")
+		assertAllMarkdown(t, repo, 2)
+		git(t, "-C", repo, "config", "--rename-section", "offline.origin", "remote.origin")
+	}
 	run(t, a, "sync")
 	out := string(run(t, b, "sync"))
 	require.Contains(t, out, "Merged changes to task: shared")

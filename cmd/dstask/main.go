@@ -60,6 +60,9 @@ func main() {
 	if err := dstask.EnsureRepoExists(conf.Repo); err != nil {
 		exitFail(err.Error())
 	}
+	if query.Cmd != dstask.CMD_MIGRATE {
+		dstask.MigrateLocal(conf.Repo)
+	}
 
 	// Load state for getting and setting ctx
 	state, err := dstask.LoadState(conf.StateFile)
