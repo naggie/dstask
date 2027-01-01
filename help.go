@@ -200,8 +200,8 @@ with YAML front matter in one Git commit. Requires a clean repository.
 Upgrade all machines first: older versions cannot see Markdown tasks.
 If you use a remote, run dstask sync before and after migrating.
 
-From 1 August 2027, migration runs automatically during dstask sync, or on
-the next command if there is no remote. Run dstask migrate to switch early.
+From 1 August 2027, the next command that opens the repository migrates it,
+even offline. Run dstask migrate to switch early.
 `
 	case CMD_SYNC:
 		helpStr = `Usage: dstask sync

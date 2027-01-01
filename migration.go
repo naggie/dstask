@@ -19,8 +19,7 @@ func migrationDue(now time.Time) bool {
 	return !now.Before(time.Date(2027, time.August, 1, 0, 0, 0, 0, now.Location()))
 }
 
-// MigrateLocal runs the scheduled migration on repositories without remotes.
-// With a remote, sync must pull before deciding whether to migrate.
+// MigrateLocal runs the scheduled migration without contacting a remote.
 func MigrateLocal(repo string) {
 	if !migrationDue(migrationNow()) {
 		return
@@ -28,14 +27,7 @@ func MigrateLocal(repo string) {
 	if _, err := os.Lstat(filepath.Join(repo, versionFile)); !os.IsNotExist(err) {
 		return
 	}
-	remotes, err := gitOutput(repo, "remote")
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: cannot check remotes; skipping migration: %v\n", err)
-		return
-	}
-	if len(remotes) == 0 {
-		autoMigrate(repo)
-	}
+	autoMigrate(repo)
 }
 
 func autoMigrate(repo string) {

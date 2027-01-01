@@ -60,7 +60,8 @@ func main() {
 	if err := dstask.EnsureRepoExists(conf.Repo); err != nil {
 		exitFail(err.Error())
 	}
-	if query.Cmd != dstask.CMD_MIGRATE {
+	// Sync must pull before migrating. Explicit migration reports errors itself.
+	if query.Cmd != dstask.CMD_SYNC && query.Cmd != dstask.CMD_MIGRATE {
 		dstask.MigrateLocal(conf.Repo)
 	}
 

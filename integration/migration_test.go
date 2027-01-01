@@ -66,8 +66,6 @@ func TestScheduledSyncMigration(t *testing.T) {
 	}
 
 	t.Setenv("DSTASK_TEST_DATE", "2027-08-01")
-	run(t, a, "next")
-	require.NoFileExists(t, filepath.Join(repo, ".dstask-version"))
 	run(t, a, "sync")
 	assertAllMarkdown(t, repo, 2)
 
@@ -77,6 +75,27 @@ func TestScheduledSyncMigration(t *testing.T) {
 	git(t, "-C", clone, "pull", "--ff-only")
 	assertAllMarkdown(t, clone, 2)
 	require.Contains(t, tasksBySummary(t, run(t, b, "show-open")), "from clone")
+}
+
+func TestScheduledMigrationWithOfflineRemote(t *testing.T) {
+	t.Setenv("DSTASK_TEST_DATE", "2027-07-31")
+	repo, run, gitCmd := migrationRepo(t)
+	gitCmd("remote", "add", "origin", filepath.Join(t.TempDir(), "offline"))
+	run("add", "original")
+	before := run("next")
+	require.NoFileExists(t, filepath.Join(repo, ".dstask-version"))
+	head := gitCmd("rev-parse", "HEAD")
+
+	t.Setenv("DSTASK_TEST_DATE", "2027-08-01")
+	_, _, ok := testCmd(repo)("sync")
+	require.False(t, ok)
+	require.Equal(t, head, gitCmd("rev-parse", "HEAD"))
+
+	require.JSONEq(t, string(before), string(run("next")))
+	assertAllMarkdown(t, repo, 1)
+	require.Equal(t, head, gitCmd("rev-parse", "HEAD^"))
+	run("add", "still offline")
+	assertAllMarkdown(t, repo, 2)
 }
 
 func TestScheduledMigrationBlocked(t *testing.T) {

@@ -18,11 +18,11 @@ Older versions cannot see Markdown tasks. Move important YAML comments
 into the notes first: rewriting YAML does not preserve comments, quoting
 or key order.
 
-From **1 August 2027** (local time), migration runs automatically:
-
-- **With a remote:** `dstask sync` migrates after pulling and before pushing.
-- **Without a remote:** the next command that opens the repository migrates
-  it, even if you only list tasks or run an import.
+From **1 August 2027** (local time), the next command that opens the
+repository migrates it, even if you only list tasks or run an import.
+This works offline whether or not you have a remote. If `dstask sync` is
+the first command, it migrates after pulling and before pushing. Otherwise,
+share the migration commit the next time you sync or push.
 
 Migration converts all tasks, including resolved tasks and templates, and
 records the format marker in one Git commit. Support for `.yml` task files
