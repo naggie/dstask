@@ -64,14 +64,20 @@ func changedTaskPaths(repoPath, filter, from, to string) (map[string]bool, error
 	return uuids, nil
 }
 
+func mergeBase(repo, a, b string) (string, error) {
+	out, err := gitOutput(repo, "merge-base", a, b)
+	if err != nil {
+		return "", fmt.Errorf("failed to find merge base: %w", err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // ResolveConflicts handles Git conflicts and tasks moved on both sides.
 func ResolveConflicts(repoPath string) error {
-	baseOut, err := gitOutput(repoPath, "merge-base", "HEAD", "MERGE_HEAD")
+	base, err := mergeBase(repoPath, "HEAD", "MERGE_HEAD")
 	if err != nil {
-		return fmt.Errorf("failed to find merge base: %w", err)
+		return err
 	}
-
-	base := strings.TrimSpace(string(baseOut))
 
 	ours, err := changedTaskPaths(repoPath, "AD", base, "HEAD")
 	if err != nil {
@@ -221,21 +227,32 @@ func removeTaskFiles(repoPath, uuid string) error {
 	return nil
 }
 
-// An old client can reintroduce YAML alongside Markdown in a merge commit.
-// Follow both parents: the migration may be on the other side of that merge.
-// Look for a format change, not an earlier move between status directories.
 func mergeCopies(repo, rev string, md, legacy Task) (Task, error) {
-	out, err := gitOutput(repo, "log", "--full-history", "--no-merges", "--no-renames",
-		"--format=%x00%P", "--name-status", "--diff-filter=AD", rev, "--",
-		"*/"+md.UUID+taskExtYAML, "*/"+md.UUID+taskExtMarkdown)
+	base, err := copyBase(repo, rev, md.UUID)
 	if err != nil {
-		return Task{}, fmt.Errorf("failed to find migration of %s: %w", md.UUID, err)
+		return Task{}, err
+	}
+	if base == nil {
+		base = &Task{UUID: md.UUID}
+	}
+	return mergeTasks(*base, md, legacy)
+}
+
+// An offline client may have branched before the last edits to the YAML.
+// Find the merge that brought the copies together: git log -m shows it
+// adding Markdown to one parent and YAML to the other.
+func copyBase(repo, rev, uuid string) (*Task, error) {
+	out, err := gitOutput(repo, "log", "--full-history", "--topo-order", "-m", "--no-renames",
+		"--format=%x00%P", "--name-status", "--diff-filter=AD", rev, "--",
+		"*/"+uuid+taskExtYAML, "*/"+uuid+taskExtMarkdown)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find history of %s: %w", uuid, err)
 	}
 
-	for _, commit := range splitPaths(out) {
-		parent, changes, _ := strings.Cut(commit, "\n")
-		var deleted string
-		var added bool
+	var lastParents, lastAdded string
+	for _, entry := range splitPaths(out) {
+		parents, changes, _ := strings.Cut(entry, "\n")
+		var added, deleted string
 		for _, line := range strings.Split(changes, "\n") {
 			action, p, ok := strings.Cut(line, "\t")
 			if !ok {
@@ -244,20 +261,28 @@ func mergeCopies(repo, rev string, md, legacy Task) (Task, error) {
 			if action == "D" && path.Ext(p) == taskExtYAML {
 				deleted = p
 			}
-			if action == "A" && path.Ext(p) == taskExtMarkdown {
-				added = true
+			if action == "A" {
+				added = path.Ext(p)
 			}
 		}
-		if added && deleted != "" {
-			base, err := readTaskAtPath(repo, parent, md.UUID, deleted, true)
+		if added == "" {
+			continue
+		}
+		refs := strings.Fields(parents)
+		if len(refs) == 2 && parents == lastParents && added != lastAdded {
+			base, err := mergeBase(repo, refs[0], refs[1])
 			if err != nil {
-				return Task{}, err
+				return nil, err
 			}
-			return mergeTasks(*base, md, legacy)
+			return taskAtRev(repo, base, uuid, true)
 		}
+		// A manually restored YAML copy has no merge to trace.
+		if len(refs) == 1 && added == taskExtMarkdown && deleted != "" {
+			return readTaskAtPath(repo, parents, uuid, deleted, true)
+		}
+		lastParents, lastAdded = parents, added
 	}
-
-	return mergeTasks(Task{UUID: md.UUID}, md, legacy)
+	return nil, nil
 }
 
 // taskAtRev reads a single task at rev, or nil if absent. Reconcile a mixed

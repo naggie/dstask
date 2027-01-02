@@ -282,6 +282,8 @@ func TestSyncMergesCopiesCommittedByOlderClient(t *testing.T) {
 	for _, scenario := range []string{"fast-forward", "local edit", "local move"} {
 		t.Run(scenario, func(t *testing.T) {
 			repoA, repoB, a, b := syncedPair(t, "task", "other")
+			// B never saw this edit, even though it is in the YAML that A migrates.
+			runOn(t, a, "task", "modify", "project:work", "+urgent")
 			run(t, a, "migrate")
 			runOn(t, a, "task", "modify", "P1")
 			run(t, a, "sync")
@@ -310,7 +312,7 @@ func TestSyncMergesCopiesCommittedByOlderClient(t *testing.T) {
 
 			switch scenario {
 			case "local edit":
-				runOn(t, a, "task", "modify", "project:work")
+				runOn(t, a, "task", "modify", "+local")
 			case "local move":
 				runOn(t, a, "task", "start")
 			}
@@ -321,8 +323,10 @@ func TestSyncMergesCopiesCommittedByOlderClient(t *testing.T) {
 				task := tasksBySummary(t, run(t, testCmd(repo), "show-open"))["task"]
 				require.Equal(t, "P1", task.Priority)
 				require.Equal(t, "from B", task.Notes)
+				require.Equal(t, "work", task.Project)
+				require.Contains(t, task.Tags, "urgent")
 				if scenario == "local edit" {
-					require.Equal(t, "work", task.Project)
+					require.Contains(t, task.Tags, "local")
 				}
 				if scenario == "local move" {
 					require.Equal(t, dstask.STATUS_ACTIVE, task.Status)
