@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strings"
 )
 
 // RunGitCmd shells out to git in the context of the dstask repo.
@@ -18,10 +19,17 @@ func RunGitCmd(repoPath string, args ...string) error {
 // GitCommit stages changes in the dstask repository and commits them.
 func GitCommit(repoPath, format string, a ...any) error {
 	msg := fmt.Sprintf(format, a...)
+	return gitCommit(repoPath, msg, nil)
+}
 
-	fmt.Printf("\n%s\n", msg)
-	fmt.Printf("\033[38;5;245m")
-	defer fmt.Printf("\033[0m")
+// gitCommit can compute a batch summary after staging, when Git knows which
+// task files actually changed. Single-task callers still use GitCommit.
+func gitCommit(repoPath, msg string, summarize func([]string) string) error {
+	if summarize == nil {
+		fmt.Printf("\n%s\n", msg)
+		fmt.Printf("\033[38;5;245m")
+		defer fmt.Printf("\033[0m")
+	}
 
 	// needed before add cmd, see diff-index command
 	bins, err := os.ReadDir(path.Join(repoPath, ".git/objects"))
@@ -37,6 +45,21 @@ func GitCommit(repoPath, format string, a ...any) error {
 	// tell git to stage (all) changes
 	if err = RunGitCmd(repoPath, "add", "."); err != nil {
 		return fmt.Errorf("failed to add changes to repo: %w", err)
+	}
+
+	if summarize != nil {
+		// Use the cached diff with rename detection disabled: both paths
+		// of a moved task carry its UUID, and the summary deduplicates it.
+		data, err := exec.Command(
+			"git", "-C", repoPath, "diff", "--cached", "--no-renames", "--name-only", "-z",
+		).Output()
+		if err != nil {
+			return fmt.Errorf("failed to list staged changes: %w", err)
+		}
+		msg = summarize(strings.Split(string(data), "\x00"))
+		fmt.Printf("\n%s\n", msg)
+		fmt.Printf("\033[38;5;245m")
+		defer fmt.Printf("\033[0m")
 	}
 
 	// check for changes -- returns exit status 1 on change. Make sure git repo

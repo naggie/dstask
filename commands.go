@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	yaml "gopkg.in/yaml.v2"
@@ -138,6 +140,57 @@ func CommandContext(conf Config, state State, ctx, query Query) error {
 	return nil
 }
 
+// saveTaskBatch keeps a command affecting several tasks in one Git commit,
+// so a single undo can reverse the command without guessing a commit count.
+func saveTaskBatch(ts *TaskSet, repo, action, details string, tasks []Task) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+
+	if err := ts.SavePendingChanges(); err != nil {
+		return err
+	}
+
+	if len(tasks) == 1 {
+		return GitCommit(repo, "%s %s%s", action, tasks[0], details)
+	}
+
+	return gitCommit(repo, "", func(paths []string) string {
+		changedFiles := make(map[string]bool, len(paths))
+		for _, name := range paths {
+			if StrSliceContains(ALL_STATUSES, path.Dir(name)) {
+				changedFiles[path.Base(name)] = true
+			}
+		}
+
+		// Each UUID is one task independent of how many IDs referred to it
+		// or whether it moved between status directories.
+		changed := make([]Task, 0, len(tasks))
+		for _, task := range tasks {
+			name := task.UUID + ".yml"
+			if changedFiles[name] {
+				final := *ts.tasksByUUID[task.UUID]
+				final.ID = task.ID // retain the ID used before a status change
+				changed = append(changed, final)
+				delete(changedFiles, name)
+			}
+		}
+
+		if len(changed) == 1 {
+			return fmt.Sprintf("%s %s%s", action, changed[0], details)
+		}
+
+		var message strings.Builder
+		verb := strings.TrimSuffix(action, ":")
+		fmt.Fprintf(&message, "%s %d tasks%s\n\n", verb, len(changed), details)
+		for _, task := range changed {
+			fmt.Fprintf(&message, "* %s\n", task)
+		}
+
+		return strings.TrimSpace(message.String())
+	})
+}
+
 // CommandDone marks a task as done.
 func CommandDone(conf Config, ctx, query Query) error {
 	if query.HasOperators() {
@@ -155,6 +208,7 @@ func CommandDone(conf Config, ctx, query Query) error {
 
 	// iterate over IDs instead of filtering; it's clearer and enables us to
 	// test each ID exists, and ignore context/operators
+	var changed []Task
 	for _, id := range query.IDs {
 		task, err := ts.GetByID(id)
 		if err != nil {
@@ -170,15 +224,10 @@ func CommandDone(conf Config, ctx, query Query) error {
 		if err := ts.UpdateTask(task); err != nil {
 			return err
 		}
-		if err := ts.SavePendingChanges(); err != nil {
-			return err
-		}
-		if err := GitCommit(conf.Repo, "Resolved %s", task); err != nil {
-			return err
-		}
+		changed = append(changed, task)
 	}
 
-	return nil
+	return saveTaskBatch(ts, conf.Repo, "Resolved", "", changed)
 }
 
 // CommandEdit edits a task's metadata, such as status, projects, tags, etc.
@@ -196,6 +245,7 @@ func CommandEdit(conf Config, ctx, query Query) error {
 		return err
 	}
 
+	var changed []Task
 	for _, id := range query.IDs {
 		task, err := ts.GetByID(id)
 		if err != nil {
@@ -228,15 +278,10 @@ func CommandEdit(conf Config, ctx, query Query) error {
 		if err := ts.UpdateTask(task); err != nil {
 			return err
 		}
-		if err := ts.SavePendingChanges(); err != nil {
-			return err
-		}
-		if err := GitCommit(conf.Repo, "Edited %s", task); err != nil {
-			return err
-		}
+		changed = append(changed, task)
 	}
 
-	return nil
+	return saveTaskBatch(ts, conf.Repo, "Edited", "", changed)
 }
 
 // CommandHelp prints for a specific command or all commands.
@@ -324,6 +369,8 @@ func CommandModify(conf Config, ctx, query Query) error {
 		return err
 	}
 
+	var changed []Task
+
 	if len(query.IDs) == 0 {
 		ts.Filter(ctx)
 
@@ -341,12 +388,7 @@ func CommandModify(conf Config, ctx, query Query) error {
 			if err := ts.UpdateTask(task); err != nil {
 				return err
 			}
-			if err := ts.SavePendingChanges(); err != nil {
-				return err
-			}
-			if err := GitCommit(conf.Repo, "Modified %s", task); err != nil {
-				return err
-			}
+			changed = append(changed, task)
 		}
 	} else {
 		for _, id := range query.IDs {
@@ -358,16 +400,11 @@ func CommandModify(conf Config, ctx, query Query) error {
 			if err := ts.UpdateTask(task); err != nil {
 				return err
 			}
-			if err := ts.SavePendingChanges(); err != nil {
-				return err
-			}
-			if err := GitCommit(conf.Repo, "Modified %s", task); err != nil {
-				return err
-			}
+			changed = append(changed, task)
 		}
 	}
 
-	return nil
+	return saveTaskBatch(ts, conf.Repo, "Modified", "", changed)
 }
 
 // CommandNext prints the unresolved tasks associated with the current context.
@@ -414,6 +451,7 @@ func CommandNote(conf Config, ctx, query Query) error {
 		return err
 	}
 
+	var changed []Task
 	for _, id := range query.IDs {
 		task, err := ts.GetByID(id)
 		if err != nil {
@@ -428,12 +466,7 @@ func CommandNote(conf Config, ctx, query Query) error {
 			if err := ts.UpdateTask(task); err != nil {
 				return err
 			}
-			if err := ts.SavePendingChanges(); err != nil {
-				return err
-			}
-			if err := GitCommit(conf.Repo, "Edit note %s", task); err != nil {
-				return err
-			}
+			changed = append(changed, task)
 		} else if StdoutIsTTY() {
 			edited, err := EditBytes(
 				[]byte(task.Notes),
@@ -446,12 +479,7 @@ func CommandNote(conf Config, ctx, query Query) error {
 			if err := ts.UpdateTask(task); err != nil {
 				return err
 			}
-			if err := ts.SavePendingChanges(); err != nil {
-				return err
-			}
-			if err := GitCommit(conf.Repo, "Edit note %s", task); err != nil {
-				return err
-			}
+			changed = append(changed, task)
 		} else {
 			if err := WriteStdout([]byte(task.Notes)); err != nil {
 				return fmt.Errorf("could not write to stdout: %w", err)
@@ -459,7 +487,7 @@ func CommandNote(conf Config, ctx, query Query) error {
 		}
 	}
 
-	return nil
+	return saveTaskBatch(ts, conf.Repo, "Edit note", "", changed)
 }
 
 // CommandOpen opens a task URL in the browser, if the task has a URL.
@@ -530,6 +558,8 @@ func CommandRemove(conf Config, ctx, query Query) error {
 		}
 	}
 
+	var changed []Task
+
 	for _, id := range query.IDs {
 		task, err := ts.GetByID(id)
 		if err != nil {
@@ -542,23 +572,14 @@ func CommandRemove(conf Config, ctx, query Query) error {
 		if err := ts.UpdateTask(task); err != nil {
 			return err
 		}
-		if err := ts.SavePendingChanges(); err != nil {
-			return err
-		}
-
-		if query.Text != "" {
-			// commit comment, put in body
-			if err := GitCommit(conf.Repo, "Removed: %s\n\n%s", task, query.Text); err != nil {
-				return err
-			}
-		} else {
-			if err := GitCommit(conf.Repo, "Removed: %s", task); err != nil {
-				return err
-			}
-		}
+		changed = append(changed, task)
 	}
 
-	return nil
+	details := ""
+	if query.Text != "" {
+		details = "\n\n" + query.Text
+	}
+	return saveTaskBatch(ts, conf.Repo, "Removed:", details, changed)
 }
 
 // CommandShowActive prints a list of active tasks.
@@ -742,6 +763,7 @@ func CommandStart(conf Config, ctx, query Query) error {
 	}
 
 	if len(query.IDs) > 0 {
+		var changed []Task
 		// start given tasks by IDs
 		for _, id := range query.IDs {
 			task, err := ts.GetByID(id)
@@ -758,13 +780,13 @@ func CommandStart(conf Config, ctx, query Query) error {
 				return err
 			}
 
-			if err := ts.SavePendingChanges(); err != nil {
-				return err
-			}
-			if err := GitCommit(conf.Repo, "Started %s", task); err != nil {
-				return err
-			}
+			changed = append(changed, task)
+		}
 
+		if err := saveTaskBatch(ts, conf.Repo, "Started", "", changed); err != nil {
+			return err
+		}
+		for _, task := range changed {
 			if task.Notes != "" {
 				fmt.Printf("\nNotes on task %d:\n\033[38;5;245m%s\033[0m\n\n", task.ID, task.Notes)
 			}
@@ -822,6 +844,7 @@ func CommandStop(conf Config, ctx, query Query) error {
 		return errors.New("no ID(s) specified")
 	}
 
+	var changed []Task
 	for _, id := range query.IDs {
 		task, err := ts.GetByID(id)
 		if err != nil {
@@ -836,15 +859,10 @@ func CommandStop(conf Config, ctx, query Query) error {
 		if err := ts.UpdateTask(task); err != nil {
 			return err
 		}
-		if err := ts.SavePendingChanges(); err != nil {
-			return err
-		}
-		if err := GitCommit(conf.Repo, "Stopped %s", task); err != nil {
-			return err
-		}
+		changed = append(changed, task)
 	}
 
-	return nil
+	return saveTaskBatch(ts, conf.Repo, "Stopped", "", changed)
 }
 
 // CommandSync pushes and pulls task database changes from the remote repository.
@@ -870,6 +888,7 @@ func CommandTemplate(conf Config, ctx, query Query) error {
 	}
 
 	if len(query.IDs) > 0 {
+		var changed []Task
 		for _, id := range query.IDs {
 			task, err := ts.GetByID(id)
 			if err != nil {
@@ -880,13 +899,10 @@ func CommandTemplate(conf Config, ctx, query Query) error {
 			if err := ts.UpdateTask(task); err != nil {
 				return err
 			}
-			if err := ts.SavePendingChanges(); err != nil {
-				return err
-			}
-			if err := GitCommit(conf.Repo, "Changed %s to Template", task); err != nil {
-				return err
-			}
+			changed = append(changed, task)
 		}
+
+		return saveTaskBatch(ts, conf.Repo, "Changed", " to Template", changed)
 	} else if query.Text != "" {
 		query, err = query.Merge(withoutDueFilter(ctx))
 		if err != nil {
