@@ -59,6 +59,10 @@ created: 2026-01-02T10:00:00Z
 - [ ] Second step
 ```
 
+In `dstask edit`, the summary cannot be blank. Removing `created` keeps
+the original creation date. To clear an optional field such as `project`
+or `due`, remove its line.
+
 Markdown tasks with unrecognised front matter keys remain visible, but
 dstask won't rewrite them.
 

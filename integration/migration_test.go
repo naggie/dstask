@@ -369,25 +369,42 @@ func TestMigrationOnlyRejectsUnknownYAMLOnConversion(t *testing.T) {
 }
 
 func TestMarkdownEditorRetry(t *testing.T) {
-	repo, run, _ := migrationRepo(t)
-	run("migrate")
-	run("add", "original")
 	editor := filepath.Join(t.TempDir(), "edit")
 	require.NoError(t, os.WriteFile(editor, []byte(`#!/bin/sh
 if grep -q 'my draft' "$1"; then
-    sed 's/^invalid:/summary:/' "$1" > "$1.fixed"
+    sed '2s/.*/summary: corrected/' "$1" > "$1.fixed"
     mv "$1.fixed" "$1"
 else
-    printf '%s\n' '---' 'invalid: corrected' 'priority: P2' '---' 'my draft' > "$1"
+    printf '%s\n' '---' "$FIELD" 'priority: P2' '---' 'my draft' > "$1"
 fi
 `), 0o700))
-	cmd := exec.Command(binaryPath(), "edit", "1")
-	cmd.Env = append(os.Environ(), "DSTASK_GIT_REPO="+repo, "EDITOR=sh "+editor)
-	cmd.Stdin = strings.NewReader("y\n")
-	out, err := cmd.CombinedOutput()
-	require.NoError(t, err, string(out))
-	task := tasksBySummary(t, run("show-open"))["corrected"]
-	require.Equal(t, "my draft\n", task.Notes)
+	for _, tc := range []struct{ name, field string }{
+		{"unknown field", "invalid: corrected"},
+		{"missing summary", ""},
+		{"empty summary", "summary:"},
+		{"blank summary", `summary: "   "`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, run, _ := migrationRepo(t)
+			run("migrate")
+			run("add", "original", "project:work", "+urgent", "due:2030-02-28")
+			original := tasksBySummary(t, run("show-open"))["original"]
+
+			cmd := exec.Command(binaryPath(), "edit", "1")
+			cmd.Env = append(os.Environ(),
+				"DSTASK_GIT_REPO="+repo, "EDITOR=sh "+editor, "FIELD="+tc.field,
+			)
+			cmd.Stdin = strings.NewReader("y\n")
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, string(out))
+			task := tasksBySummary(t, run("show-open"))["corrected"]
+			require.Equal(t, "my draft\n", task.Notes)
+			require.Equal(t, original.Created, task.Created)
+			require.Empty(t, task.Project)
+			require.Empty(t, task.Tags)
+			require.True(t, task.Due.IsZero())
+		})
+	}
 }
 
 func TestMigrateLegacyCopies(t *testing.T) {

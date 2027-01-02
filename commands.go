@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"mvdan.cc/xurls/v2"
@@ -223,13 +224,23 @@ func CommandEdit(conf Config, ctx, query Query) error {
 				return err
 			}
 
-			if err := decodeTask(data, ext, &task); err != nil {
-				if confirmErr := Confirm("Failed to unmarshal %s\nTry again?", err); confirmErr != nil {
-					return confirmErr
+			edited := task
+			err = decodeTask(data, ext, &edited)
+			if err == nil && ext == taskExtMarkdown {
+				if strings.TrimSpace(edited.Summary) == "" {
+					err = errors.New("task summary is required")
 				}
-				continue
+				if edited.Created.IsZero() {
+					edited.Created = task.Created
+				}
 			}
-			break
+			if err == nil {
+				task = edited
+				break
+			}
+			if err := Confirm("Invalid task: %s\nTry again?", err); err != nil {
+				return err
+			}
 		}
 
 		if err := ts.UpdateTask(task); err != nil {
