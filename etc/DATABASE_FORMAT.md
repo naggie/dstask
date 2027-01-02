@@ -14,9 +14,12 @@ keeps its format. A repository without the marker uses `<uuid>.yml` for
 new tasks until it migrates or pulls a migration from another machine.
 
 **Upgrade dstask and dstask-import on every machine before migrating.**
-Older versions cannot see Markdown tasks. Move important YAML comments
-into the notes first: rewriting YAML does not preserve comments, quoting
-or key order.
+Older versions cannot see Markdown tasks. If you delete a task on an older
+client while another machine migrates it, the task may reappear after sync.
+If you still want to delete it, remove it again on an upgraded client.
+
+Move important YAML comments into the notes first: rewriting YAML does not
+preserve comments, quoting or key order.
 
 From **1 August 2027** (local time), the next task command or import migrates
 the repository, even if you only list tasks. `dstask undo`, `dstask git` and
