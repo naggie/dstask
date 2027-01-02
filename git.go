@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"strings"
 )
 
 // RunGitCmd shells out to git in the context of the dstask repo.
@@ -92,20 +93,94 @@ func EnsureRepoExists(repoPath string) error {
 			return fmt.Errorf("failed to create directory in git repository: %w", err)
 		}
 
-		if err := RunGitCmd(repoPath, "init"); err != nil {
+		if err := RunGitCmd(repoPath, "init", "--quiet"); err != nil {
 			return fmt.Errorf("failed to run git cmd: %w", err)
 		}
-		fmt.Println("\nAdd a remote repository with:\n\n\tdstask git remote add origin <repo>")
-		fmt.Println() // must be a separate call else compiler complains of redundant \n
+		if err := commitInitialFormat(repoPath); err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Add a remote repository with: dstask git remote add origin <repo>")
 	}
 
 	return nil
 }
 
-// Sync performs a git pull, and then a git push. Conflicting task changes are
-// merged automatically. If that fails, the merge is aborted and the user will
-// need to resolve the conflict manually.
+func mergeInProgress(repo string) bool {
+	_, err := gitOutput(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+	return err == nil
+}
+
+// Stage generated task files verbatim: CRLF in a Markdown note is data.
+// Stream exact paths so large migrations don't exceed the argument limit.
+func stagePaths(repo string, paths []string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	cmd := exec.Command(
+		"git",
+		"-C",
+		repo,
+		"-c",
+		"core.autocrlf=false",
+		"add",
+		"-f",
+		"--pathspec-from-file=-",
+		"--pathspec-file-nul",
+	)
+	cmd.Stdin = strings.NewReader(strings.Join(paths, "\x00"))
+	cmd.Stderr = os.Stderr
+	return cmd.Run()
+}
+
+// Check for duplicate paths even after a clean merge or fast-forward. Git
+// doesn't know that different statuses and extensions can name one task.
+// Duplicates that are all YAML are allowed: saving the task removes them.
+func checkSyncTasks(repo, format string) error {
+	out, err := gitOutput(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+		"--", "*"+taskExtMarkdown, "*"+taskExtYAML)
+	if err != nil {
+		return err
+	}
+
+	seen := make(map[string]string)
+	warnOnMarkdown := format == taskExtYAML
+	for _, p := range splitPaths(out) {
+		uuid, ok := taskPathUUID(p)
+		if !ok {
+			continue
+		}
+		// In migrated repos the conversion pass reconciles incoming YAML.
+		if format == taskExtMarkdown && path.Ext(p) == taskExtYAML {
+			continue
+		}
+		if previous := seen[uuid]; previous != "" &&
+			(path.Ext(previous) == taskExtMarkdown || path.Ext(p) == taskExtMarkdown) {
+			return fmt.Errorf(
+				"multiple files for task %s: %s and %s; "+
+					"resolve duplicates or uncommitted changes before syncing",
+				uuid, previous, p,
+			)
+		}
+		seen[uuid] = p
+		if warnOnMarkdown && path.Ext(p) == taskExtMarkdown {
+			warnMissingVersion()
+			warnOnMarkdown = false
+		}
+	}
+
+	return nil
+}
+
+// Sync pulls, migrates eligible repositories and incoming YAML, then pushes.
 func Sync(repoPath string) error {
+	if _, err := repoFormat(repoPath); err != nil {
+		return err
+	}
+
+	if mergeInProgress(repoPath) {
+		return errors.New("finish the existing merge before sync")
+	}
+
 	// Task files are small and similar, so rename detection can take a removed
 	// and an added task for one renamed file and mix them up. Without it, tasks
 	// moved to another status are matched by UUID before the merge is committed.
@@ -115,16 +190,12 @@ func Sync(repoPath string) error {
 		"-s", "recursive", "-X", "no-renames",
 	)
 
-	// no merge in progress means a fast-forward, or that the pull failed
-	if _, err := gitOutput(repoPath, "rev-parse", "-q", "--verify", "MERGE_HEAD"); err != nil {
+	merging := mergeInProgress(repoPath)
+	if !merging {
 		if pullErr != nil {
 			return pullErr
 		}
-
-		return RunGitCmd(repoPath, "push")
-	}
-
-	if err := ResolveConflicts(repoPath); err != nil {
+	} else if err := ResolveConflicts(repoPath); err != nil {
 		if abortErr := RunGitCmd(repoPath, "merge", "--abort"); abortErr != nil {
 			return fmt.Errorf("failed to abort merge after %w: %w", err, abortErr)
 		}
@@ -134,6 +205,27 @@ func Sync(repoPath string) error {
 				"Resolve manually with dstask git pull: %w",
 			err,
 		)
+	}
+
+	// The pull may have brought in a migration from another device.
+	format, err := repoFormat(repoPath)
+	if err != nil {
+		return err
+	}
+	if format == taskExtMarkdown {
+		if err := migrateTasks(repoPath, format, true); err != nil {
+			return err
+		}
+	} else {
+		// ResolveConflicts already checked the merged tree before committing.
+		if !merging {
+			if err := checkSyncTasks(repoPath, format); err != nil {
+				return err
+			}
+		}
+		if migrationDue(migrationNow()) {
+			autoMigrate(repoPath)
+		}
 	}
 
 	return RunGitCmd(repoPath, "push")

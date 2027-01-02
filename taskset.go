@@ -43,8 +43,13 @@ type Project struct {
 	Priority string `json:"priority"`
 }
 
-// LoadTaskSet constructs a TaskSet from a repo path..
+// LoadTaskSet reads both YAML and Markdown tasks without converting them.
 func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, error) {
+	format, err := repoFormat(repoPath)
+	if err != nil {
+		return nil, err
+	}
+
 	// Initialise an empty TaskSet
 	var ts TaskSet
 	ts.tasksByUUID = make(map[string]*Task)
@@ -72,9 +77,15 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 		statuses = NON_RESOLVED_STATUSES
 	}
 
-	var tasks []Task
-	ts.reservedIDs = make(map[int]bool)
-
+	// Choose the copy before assigning IDs: a YAML task may appear in an
+	// earlier status directory than its Markdown counterpart.
+	type source struct {
+		taskFile
+		mixed bool
+	}
+	var order []string
+	sources := make(map[string]source)
+	warnOnMarkdown := format == taskExtYAML
 	for _, status := range statuses {
 		dir := filepath.Join(repoPath, status)
 
@@ -95,18 +106,60 @@ func LoadTaskSet(repoPath, idsFilePath string, includeResolved bool) (*TaskSet, 
 				continue
 			}
 
-			path := filepath.Join(dir, finfo.Name())
-
-			t, err := unmarshalTask(path, finfo, ids, status)
-			if err != nil {
-				log.Printf("error loading task: %v\n", err)
-
+			uuid, ext, ok := parseTaskFilename(finfo.Name())
+			if !ok {
+				log.Printf("invalid task filename: %s", finfo.Name())
 				continue
 			}
-
-			tasks = append(tasks, t)
-			ts.reservedIDs[t.ID] = true
+			if warnOnMarkdown && ext == taskExtMarkdown {
+				warnMissingVersion()
+				warnOnMarkdown = false
+			}
+			s, found := sources[uuid]
+			switch {
+			case !found:
+				order = append(order, uuid)
+				s.taskFile = taskFile{status, ext}
+			case s.ext != ext:
+				s.mixed = true
+				if ext == taskExtMarkdown {
+					s.taskFile = taskFile{status, ext}
+				}
+			case ext == taskExtMarkdown:
+				return nil, fmt.Errorf("multiple Markdown files for task %s", uuid)
+			}
+			sources[uuid] = s
 		}
+	}
+
+	tasks := make([]Task, 0, len(order))
+	ts.reservedIDs = make(map[int]bool)
+	for _, uuid := range order {
+		s := sources[uuid]
+		if !includeResolved && format == taskExtMarkdown && s.ext == taskExtYAML {
+			// Don't resurrect a resolved task or scan the entire archive.
+			_, err := os.Stat(filepath.Join(repoPath, STATUS_RESOLVED, uuid+taskExtMarkdown))
+			if err == nil {
+				log.Printf("task %s also has a resolved Markdown copy; run dstask sync", uuid)
+				continue
+			}
+			if !os.IsNotExist(err) {
+				return nil, err
+			}
+		}
+		p := filepath.Join(repoPath, s.status, uuid+s.ext)
+		t, err := loadTask(p, uuid, s.status, s.ext)
+		if err != nil {
+			log.Printf("error loading task: %v\n", err)
+			continue
+		}
+		if s.mixed {
+			t.writeErr = fmt.Errorf("task %s has YAML and Markdown copies; run dstask sync", uuid)
+			log.Printf("showing Markdown: %v", t.writeErr)
+		}
+		t.ID = ids[uuid]
+		tasks = append(tasks, t)
+		ts.reservedIDs[t.ID] = true
 	}
 
 	for _, t := range tasks {
@@ -228,7 +281,7 @@ func (ts *TaskSet) LoadTask(task Task) (Task, error) {
 
 	if task.Created.IsZero() {
 		task.Created = time.Now()
-		task.WritePending = true
+		task.WritePending = task.writeErr == nil
 	}
 
 	ts.tasks = append(ts.tasks, &task)

@@ -60,6 +60,14 @@ func main() {
 	if err := dstask.EnsureRepoExists(conf.Repo); err != nil {
 		exitFail(err.Error())
 	}
+	switch query.Cmd {
+	case dstask.CMD_SYNC, dstask.CMD_MIGRATE:
+		// Sync migrates after pulling; explicit migration reports errors itself.
+	case dstask.CMD_UNDO, dstask.CMD_GIT, dstask.CMD_COMPLETIONS:
+		// Don't change HEAD before undo or Git, or on tab completion.
+	default:
+		dstask.MigrateLocal(conf.Repo)
+	}
 
 	// Load state for getting and setting ctx
 	state, err := dstask.LoadState(conf.StateFile)
@@ -161,6 +169,14 @@ func main() {
 	case dstask.CMD_SYNC:
 		if err := dstask.CommandSync(conf.Repo); err != nil {
 			exitFail(err.Error())
+		}
+
+	case dstask.CMD_MIGRATE:
+		if len(os.Args) != 2 {
+			exitFail("usage: dstask migrate")
+		}
+		if err := dstask.CommandMigrate(conf.Repo); err != nil {
+			exitFail("%v", err)
 		}
 
 	case dstask.CMD_GIT:

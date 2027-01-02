@@ -55,13 +55,8 @@ func TestSyncMergesConflictingTaskChanges(t *testing.T) {
 	repoA, cleanupA := makeDstaskRepo(t)
 	defer cleanupA()
 
-	remote, err := os.MkdirTemp("", "dstask-remote")
-	require.NoError(t, err)
-	defer func() { _ = os.RemoveAll(remote) }()
-
-	repoB, err := os.MkdirTemp("", "dstask-b")
-	require.NoError(t, err)
-	defer func() { _ = os.RemoveAll(repoB) }()
+	remote := t.TempDir()
+	repoB := t.TempDir()
 
 	a := testCmd(repoA)
 	b := testCmd(repoB)
@@ -164,13 +159,8 @@ func TestSyncAbortsMergeOnNonTaskConflict(t *testing.T) {
 	repoA, cleanupA := makeDstaskRepo(t)
 	defer cleanupA()
 
-	remote, err := os.MkdirTemp("", "dstask-remote")
-	require.NoError(t, err)
-	defer func() { _ = os.RemoveAll(remote) }()
-
-	repoB, err := os.MkdirTemp("", "dstask-b")
-	require.NoError(t, err)
-	defer func() { _ = os.RemoveAll(repoB) }()
+	remote := t.TempDir()
+	repoB := t.TempDir()
 
 	a := testCmd(repoA)
 	b := testCmd(repoB)
@@ -211,18 +201,15 @@ func TestSyncAbortsMergeOnNonTaskConflict(t *testing.T) {
 	assert.Equal(t, repoB, string(readme))
 }
 
-// syncPair returns the commands of two repos with the given tasks and a shared
-// remote.
-func syncPair(t *testing.T, summaries ...string) (
-	a, b func(args ...string) ([]byte, *exec.ExitError, bool),
-) {
+// syncedPair returns two repos with the given tasks and a shared remote.
+func syncedPair(t *testing.T, summaries ...string) (string, string, program, program) {
 	t.Helper()
 
 	repoA, cleanupA := makeDstaskRepo(t)
 	t.Cleanup(cleanupA)
 
 	remote, repoB := t.TempDir(), t.TempDir()
-	a, b = testCmd(repoA), testCmd(repoB)
+	a, b := testCmd(repoA), testCmd(repoB)
 
 	for _, summary := range summaries {
 		run(t, a, "add", summary)
@@ -233,22 +220,22 @@ func syncPair(t *testing.T, summaries ...string) (
 	git(t, "-C", repoA, "push", "-q", "-u", "origin", "HEAD")
 	git(t, "clone", "-q", remote, repoB)
 
-	return a, b
+	return repoA, repoB, a, b
 }
 
-func run(
-	t *testing.T, program func(args ...string) ([]byte, *exec.ExitError, bool), args ...string,
-) []byte {
+type program = func(args ...string) ([]byte, *exec.ExitError, bool)
+
+func run(t *testing.T, p program, args ...string) []byte {
 	t.Helper()
 
-	output, exiterr, success := program(args...)
+	output, exiterr, success := p(args...)
 	assertProgramResult(t, output, exiterr, success)
 
 	return output
 }
 
 func TestSyncDoesNotMixUpRemovedAndAddedTasks(t *testing.T) {
-	a, b := syncPair(t, "buy milk")
+	_, _, a, b := syncedPair(t, "buy milk")
 
 	run(t, a, "remove", openTaskID(t, a, "buy milk"))
 	run(t, a, "add", "call mom")
@@ -265,7 +252,7 @@ func TestSyncDoesNotMixUpRemovedAndAddedTasks(t *testing.T) {
 }
 
 func TestSyncKeepsOneCopyOfTaskMovedOnBothSides(t *testing.T) {
-	a, b := syncPair(t, "pay rent")
+	_, _, a, b := syncedPair(t, "pay rent")
 
 	noteA := strings.Repeat("from A ", 100)
 	noteB := strings.Repeat("from B ", 100)

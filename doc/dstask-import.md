@@ -8,7 +8,9 @@ At this point it supports importing from:
 * taskwarrior
 * GitHub
 
-See below for details on each
+Run `dstask` once to create a new repository, or clone your existing task
+repository before importing. If you schedule imports, upgrade `dstask-import`
+on every machine before [switching to Markdown](../etc/DATABASE_FORMAT.md).
 
 ## Taskwarrior
 
@@ -18,10 +20,8 @@ Before installing dstask, you may want to export your taskwarrior database:
 
     task export > taskwarrior.json
 
-After un-installing taskwarrior and installing dstask, to import the tasks to
-dstask after initialising the dstask database with git:
+Import the exported tasks into your dstask repository:
 
-    mkdir ~/.dstask && git -C ~/.dstask init
     dstask-import tw < taskwarrior.json
 
 Note that the import process is lossy due to subtle differences between taskwarrior and dstask.

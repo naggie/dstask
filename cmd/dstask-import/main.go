@@ -52,6 +52,7 @@ func main() {
 		usage()
 	case "tw":
 		conf := dstask.NewConfig()
+		dstask.MigrateLocal(conf.Repo)
 		if err := tw.Do(conf); err != nil {
 			exitFail(err.Error())
 		}
@@ -69,6 +70,7 @@ func main() {
 			logrus.Fatal(err.Error())
 		}
 
+		dstask.MigrateLocal(repo)
 		err = github.Do(repo, cfg)
 		if err != nil {
 			logrus.Fatal(err.Error())

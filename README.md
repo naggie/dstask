@@ -118,9 +118,9 @@ Requirements:
    - Fish: run `dstask fish-completion > $__fish_config_dir/completions/dstask.fish`.
    - PowerShell (Windows): see section "PowerShell completion" below.
 1. Set up an alias in your `.bashrc`: `alias task=dstask` or `alias t=dstask` to make task management slightly faster.
-1. Create or clone a `~/.dstask` git repository for the data, if you haven't already:
-   - Linux/macOS: `mkdir ~/.dstask && git -C ~/.dstask init`
-   - Windows: `mkdir %USERPROFILE%\.dstask` then `git -C %USERPROFILE%\.dstask init`
+1. Run `dstask` to create a new task repository. If you already use dstask
+   on another machine, clone your [task repository](#database) before the
+   first run instead.
 
 ## Windows notes
 
@@ -223,6 +223,7 @@ modify              : Set attributes for a task
 edit                : Edit task with text editor
 undo                : Undo last action with git revert
 sync                : Pull then push to git repository, automatic merge commit.
+migrate             : Convert all tasks to Markdown with YAML front matter.
 open                : Open all URLs found in summary/annotations
 git                 : Pass a command to git in the repository. Used for push/pull.
 remove              : Remove a task (use to remove tasks added by mistake)
@@ -403,12 +404,20 @@ See [etc/PERFORMANCE.md](etc/PERFORMANCE.md)
 
 # Database
 
-See [etc/DATABASE_FORMAT.md](etc/DATABASE_FORMAT.md)
+New repositories created by dstask use Markdown with YAML front matter.
+**Upgrade all machines before 1 August 2027.** Older versions cannot see
+Markdown tasks.
+
+From that date, the next task command or import migrates an existing YAML
+repository to Markdown, even offline. To switch early, run `dstask migrate` in a
+clean repository. Support for `.yml` task files is scheduled to end in
+February 2028. See the [database format guide](etc/DATABASE_FORMAT.md) for
+migration and recovery instructions.
 
 The default database location is:
 
 - Linux/macOS: `~/.dstask/`
-- Windows: `%USERPROFILE%\\.dstask`
+- Windows: `%USERPROFILE%\.dstask`
 
 It can be configured by the environment variable `DSTASK_GIT_REPO`.
 

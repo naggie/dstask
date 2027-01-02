@@ -35,7 +35,9 @@ func TestMain(m *testing.M) {
 func compile(outputPath string) error {
 	// We expect to execute in the ./integration directory, and we will output
 	// our test binary there.
-	cmd := exec.Command("go", "build", "-o", outputPath, "../cmd/dstask/main.go")
+	cmd := exec.Command(
+		"go", "build", "-tags=dstask_integration", "-o", outputPath, "../cmd/dstask",
+	)
 
 	return cmd.Run()
 }
